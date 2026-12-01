@@ -1,12 +1,19 @@
+import { readFileSync } from "node:fs";
 import { asc, sql } from "drizzle-orm";
 import seed from "../../data/seed-history.json";
 import { db, hasDatabase } from "./db/client";
 import { dailyPrice } from "./db/schema";
 import type { RawRow } from "./analytics/series";
 
-/** Every stored date, oldest first. Falls back to the bundled seed history when no database is configured. */
+/**
+ * Every stored date, oldest first. Without a database it falls back to the bundled seed history,
+ * or to HISTORY_JSON (a local `{ rows }` file) for previews against other data.
+ */
 export async function loadHistory(): Promise<{ rows: RawRow[]; source: "db" | "seed" }> {
-  if (!hasDatabase()) return { rows: (seed as { rows: RawRow[] }).rows, source: "seed" };
+  if (!hasDatabase()) {
+    const file = process.env.HISTORY_JSON;
+    return { rows: (file ? JSON.parse(readFileSync(file, "utf8")) : seed).rows as RawRow[], source: "seed" };
+  }
   const rows = await db.select().from(dailyPrice).orderBy(asc(dailyPrice.date));
   return {
     source: "db",
@@ -54,4 +61,46 @@ export async function upsertShares(rows: { date: string; muthoot?: number; manap
       });
   }
   return rows.length;
+}
+
+/**
+ * Back-fills older history: writes a value only where that date has none, so nothing already stored
+ * (MCX uploads, DHAN closes, the seed) is ever replaced. Returns how many values were new.
+ */
+export async function fillHistoryGaps(rows: RawRow[], goldSource: string, shareSource: string): Promise<{ gold: number; muthoot: number; manappuram: number }> {
+  const stored = new Map((await loadHistory()).rows.map((r) => [r.d, r]));
+  const filled = { gold: 0, muthoot: 0, manappuram: 0 };
+  for (const r of rows) {
+    const s = stored.get(r.d);
+    if (r.g !== undefined && s?.g === undefined) filled.gold++;
+    if (r.mu !== undefined && s?.mu === undefined) filled.muthoot++;
+    if (r.ma !== undefined && s?.ma === undefined) filled.manappuram++;
+  }
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const chunk = rows.slice(i, i + BATCH);
+    await db
+      .insert(dailyPrice)
+      .values(
+        chunk.map((r) => ({
+          date: r.d,
+          gold: r.g ?? null,
+          goldSource: r.g !== undefined ? goldSource : null,
+          muthoot: r.mu ?? null,
+          manappuram: r.ma ?? null,
+          shareSource: r.mu !== undefined || r.ma !== undefined ? shareSource : null,
+        }))
+      )
+      .onConflictDoUpdate({
+        target: dailyPrice.date,
+        set: {
+          gold: sql`coalesce(${dailyPrice.gold}, excluded.gold)`,
+          goldSource: sql`case when ${dailyPrice.gold} is null then excluded.gold_source else ${dailyPrice.goldSource} end`,
+          muthoot: sql`coalesce(${dailyPrice.muthoot}, excluded.muthoot)`,
+          manappuram: sql`coalesce(${dailyPrice.manappuram}, excluded.manappuram)`,
+          shareSource: sql`case when ${dailyPrice.muthoot} is null and ${dailyPrice.manappuram} is null then excluded.share_source else ${dailyPrice.shareSource} end`,
+          updatedAt: new Date(),
+        },
+      });
+  }
+  return filled;
 }

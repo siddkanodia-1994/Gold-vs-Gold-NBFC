@@ -89,6 +89,7 @@ const PERIODS = [
   { key: "3Y", months: 36 },
   { key: "4Y", months: 48 },
   { key: "5Y", months: 60 },
+  { key: "10Y", months: 120 },
   { key: "All", months: null },
   { key: "Custom", months: null },
 ] as const;
@@ -190,15 +191,17 @@ export function Dashboard() {
   const multiplesPeriod = useMemo(() => periodOf(multiplesKey), [multiplesKey]);
   const multiples = useSWR<{ companies: MultiplesData | null }>("/api/multiples", fetchJson, { revalidateOnFocus: false, refreshInterval: 15 * 60_000 });
 
+  const aligned = useMemo(() => (history.data ? alignRows(history.data.rows) : null), [history.data]);
+  // The first session with both share closes: the Summary ledgers start here too, whatever older gold is stored.
+  const commonStart = aligned?.[0]?.date ?? null;
   const rows = useMemo(() => {
-    if (!history.data) return null;
-    const aligned = alignRows(history.data.rows);
+    if (!history.data || !aligned) return null;
     const q = live.data?.quotes;
     const mu = q?.muthoot;
     const ma = q?.manappuram;
     const point = mu && ma && mu.date === ma.date ? { date: mu.date, muthoot: mu.price, manappuram: ma.price } : null;
     return withLivePoint(aligned, history.data.rows, point);
-  }, [history.data, live.data]);
+  }, [history.data, aligned, live.data]);
 
   const periodDef = PERIODS.find((p) => p.key === s.period)!;
   const period: Period | null = useMemo(() => {
@@ -216,10 +219,13 @@ export function Dashboard() {
   }, [history.data]);
   const summaryDefaults = useSWR<SummaryDefaults>("/api/summary-defaults", fetchJson, { revalidateOnFocus: false });
   const savedSummary = summaryDefaults.data ?? STANDARD_DEFAULTS;
-  const goldPoints = useMemo(() => goldLedgerPoints(history.data?.rows ?? []), [history.data]);
+  const goldPoints = useMemo(() => goldLedgerPoints(history.data?.rows ?? [], commonStart), [history.data, commonStart]);
   const sharePoints = useMemo(
-    () => ({ muthoot: shareLedgerPoints(history.data?.rows ?? [], "muthoot"), manappuram: shareLedgerPoints(history.data?.rows ?? [], "manappuram") }),
-    [history.data]
+    () => ({
+      muthoot: shareLedgerPoints(history.data?.rows ?? [], "muthoot", commonStart),
+      manappuram: shareLedgerPoints(history.data?.rows ?? [], "manappuram", commonStart),
+    }),
+    [history.data, commonStart]
   );
   const lastRow = rows?.at(-1);
   const today = live.data?.asOf ? new Date(Date.parse(live.data.asOf) + 5.5 * 3600_000).toISOString().slice(0, 10) : null;
@@ -330,7 +336,7 @@ export function Dashboard() {
           {history.error ? (
             <p className="aa-note">Could not load the price history: {String(history.error.message ?? history.error)}</p>
           ) : !rows ? (
-            <p className="aa-note">Loading 5 years of prices…</p>
+            <p className="aa-note">Loading the price history…</p>
           ) : (
             <>
               {s.section !== "summary" && s.section !== "data" && (

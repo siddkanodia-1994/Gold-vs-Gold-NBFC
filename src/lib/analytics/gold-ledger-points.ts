@@ -7,6 +7,13 @@ import type { RawRow } from "./series";
 // Saturdays) and the weekday Muhurat sessions on Diwali, when the exchanges
 // are otherwise shut.
 export const GOLD_LEDGER_SPECIAL_SESSIONS: ReadonlySet<string> = new Set([
+  "2010-11-05", // Muhurat (Friday)
+  "2011-10-26", // Muhurat (Wednesday)
+  "2012-11-13", // Muhurat (Tuesday)
+  "2014-10-23", // Muhurat (Thursday)
+  "2015-11-11", // Muhurat (Wednesday)
+  "2017-10-19", // Muhurat (Thursday)
+  "2018-11-07", // Muhurat (Wednesday)
   "2021-11-04", // Muhurat (Thursday)
   "2022-10-24", // Muhurat (Monday)
   "2024-11-01", // Muhurat (Friday)
@@ -18,16 +25,22 @@ function isWeekend(iso: string): boolean {
   return d === 0 || d === 6;
 }
 
-/** Stored rows → one ledger point per MCX gold day, special sessions removed. */
-export function goldLedgerPoints(rows: RawRow[]): LedgerPoint[] {
-  return rows.flatMap((r) => (r.g !== undefined && r.g > 0 && !isWeekend(r.d) && !GOLD_LEDGER_SPECIAL_SESSIONS.has(r.d) ? [{ date: r.d, value: r.g }] : []));
+// Every view starts on the first session with both share closes (as the ratio and regression do),
+// so stored gold or one company's closes from before then never reach the ledgers.
+function kept(d: string, from: string | null): boolean {
+  return (from === null || d >= from) && !isWeekend(d) && !GOLD_LEDGER_SPECIAL_SESSIONS.has(d);
 }
 
-/** Stored rows → one ledger point per NSE close for a company, the same special sessions removed. */
-export function shareLedgerPoints(rows: RawRow[], company: CompanyKey): LedgerPoint[] {
+/** Stored rows → one ledger point per MCX gold day from `from` on, special sessions removed. */
+export function goldLedgerPoints(rows: RawRow[], from: string | null = null): LedgerPoint[] {
+  return rows.flatMap((r) => (r.g !== undefined && r.g > 0 && kept(r.d, from) ? [{ date: r.d, value: r.g }] : []));
+}
+
+/** Stored rows → one ledger point per NSE close for a company from `from` on, the same special sessions removed. */
+export function shareLedgerPoints(rows: RawRow[], company: CompanyKey, from: string | null = null): LedgerPoint[] {
   const field = company === "muthoot" ? "mu" : "ma";
   return rows.flatMap((r) => {
     const v = r[field];
-    return v !== undefined && v > 0 && !isWeekend(r.d) && !GOLD_LEDGER_SPECIAL_SESSIONS.has(r.d) ? [{ date: r.d, value: v }] : [];
+    return v !== undefined && v > 0 && kept(r.d, from) ? [{ date: r.d, value: v }] : [];
   });
 }

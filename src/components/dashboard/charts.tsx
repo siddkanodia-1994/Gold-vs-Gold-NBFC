@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   Area,
+  Brush,
   CartesianGrid,
   Cell,
   ComposedChart,
@@ -53,12 +54,47 @@ interface SdLineOpts {
   yAxisId?: string;
   /** Put before each label, e.g. "Gold". */
   prefix?: string;
+  /** On a log axis, levels at or below zero can't be drawn. */
+  log?: boolean;
+}
+
+/**
+ * An axis fitted tightly to the plotted values (a few % of headroom, never forced down to 0),
+ * labelled on round ticks inside it: steps of 1 / 2 / 2.5 / 5 × 10ⁿ on a linear axis,
+ * 1 / 2 / 5 × 10ⁿ (or sparser) on a log one.
+ */
+export function fitAxis(values: number[], log: boolean): { domain: [number, number]; ticks: number[] } | null {
+  const xs = values.filter((v) => Number.isFinite(v) && (!log || v > 0));
+  if (xs.length === 0) return null;
+  const min = Math.min(...xs);
+  const max = Math.max(...xs);
+  if (log) {
+    const lo = min / 1.05;
+    const hi = max * 1.05;
+    for (const mantissas of [[1, 1.5, 2, 3, 5, 7], [1, 2, 5], [1, 3], [1]]) {
+      const ticks: number[] = [];
+      for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of mantissas) ticks.push(Number((m * 10 ** e).toPrecision(12)));
+      const inside = ticks.filter((t) => t >= lo && t <= hi);
+      if (inside.length <= 8) return { domain: [lo, hi], ticks: inside.length >= 2 ? inside : [lo, hi] };
+    }
+    return null;
+  }
+  const span = max - min || Math.abs(max) || 1;
+  const lo = min - span * 0.04;
+  const hi = max + span * 0.04;
+  // The round step giving closest to six ticks.
+  const pow = 10 ** Math.floor(Math.log10((hi - lo) / 6));
+  const steps = [1, 2, 2.5, 5, 10, 20].map((m) => m * pow);
+  const step = steps.reduce((best, x) => (Math.abs((hi - lo) / x - 6) < Math.abs((hi - lo) / best - 6) ? x : best));
+  const ticks: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(Number(t.toPrecision(12)));
+  return { domain: [lo, hi], ticks };
 }
 
 const sdColor = (k: number) => (k === 0 ? "#555" : Math.abs(k) === 1 ? "#16a34a" : "#c0392b");
 
 function sdLines(avg: number, sd: number, format: (v: number) => string, o: SdLineOpts = {}) {
-  return SD_LEVELS.map((k) => (
+  return SD_LEVELS.filter((k) => !o.log || avg + k * sd > 0).map((k) => (
     <ReferenceLine
       key={`${o.prefix ?? ""}${k}`}
       yAxisId={o.yAxisId}
@@ -120,18 +156,61 @@ function TipBox({ title, rows, levels }: { title: string; rows: [string, string,
 type TipProps<T> = { active?: boolean; payload?: readonly { payload?: T }[] };
 
 /** Share price ÷ avg gold with mean and ±1/±2 SD, or (Absolute) price and avg gold on two axes. */
+/** Windows at least this long (in years) open the Absolute chart on a log axis. */
+export const LOG_DEFAULT_YEARS = 9.5;
+
 export function RatioChart({ r, avgDays, symbol }: { r: RatioResult; avgDays: number; symbol: string }) {
   const [view, setView] = useState<"ratio" | "absolute">("ratio");
   // Absolute view: bands for one series at a time, shown alone (the other series is hidden).
   const [bands, setBands] = useState<"none" | "price" | "gold">("none");
   const toggleBands = (k: "price" | "gold") => setBands((b) => (b === k ? "none" : k));
-  const data = useMemo(() => r.points.map((p) => ({ ...p, t: dayMs(p.date) })), [r]);
+  // Absolute view in ₹ (two axes) or both series rebased to 100 on the window's first session (one axis).
+  const [indexed, setIndexed] = useState(false);
+  // Long windows squash the early years on a linear axis; a log axis shows every year's moves at the same scale.
+  // Windows of about ten years or more (10Y, All, a long Custom) open on Log; a pick on the toggle holds until the window changes.
+  const [logPick, setLogPick] = useState<{ key: string; log: boolean } | null>(null);
+  // The zoom bar's selection, tied to the window it was made on so a new period starts unzoomed.
+  const [zoom, setZoom] = useState<{ key: string; start: number; end: number } | null>(null);
+  const data = useMemo(() => {
+    const p0 = r.points[0]?.price ?? 1;
+    const g0 = r.points[0]?.avgGold ?? 1;
+    return r.points.map((p) => ({ ...p, t: dayMs(p.date), priceIdx: (p.price / p0) * 100, goldIdx: (p.avgGold / g0) * 100 }));
+  }, [r]);
   // Absolute view's optional bands: each series' own window mean and STDEV.S, as the ratio's.
   const stats = useMemo(() => {
-    const prices = r.points.map((p) => p.price);
-    const golds = r.points.map((p) => p.avgGold);
-    return { price: { mean: mean(prices), sd: stdevS(prices) }, gold: { mean: mean(golds), sd: stdevS(golds) } };
-  }, [r]);
+    const band = (xs: number[]) => ({ mean: mean(xs), sd: stdevS(xs) });
+    return {
+      price: band(data.map((d) => (indexed ? d.priceIdx : d.price))),
+      gold: band(data.map((d) => (indexed ? d.goldIdx : d.avgGold))),
+    };
+  }, [data, indexed]);
+  const priceKey = indexed ? "priceIdx" : "price";
+  const goldKey = indexed ? "goldIdx" : "avgGold";
+  // Indexed, both lines share the left axis.
+  const goldAxis = indexed ? "p" : "g";
+  const absFmt = indexed ? (v: number) => v.toFixed(1) : (v: number) => inr(v);
+  const baseDate = data[0]?.date;
+  const windowKey = `${baseDate}-${data.length}`;
+  const lastDate = data[data.length - 1]?.date;
+  const longWindow = !!baseDate && !!lastDate && (dayMs(lastDate) - dayMs(baseDate)) / (365.25 * 86_400_000) >= LOG_DEFAULT_YEARS;
+  // A new window drops the old axis pick and zoom, so coming back to a period starts on its default again.
+  if (logPick && logPick.key !== windowKey) setLogPick(null);
+  if (zoom && zoom.key !== windowKey) setZoom(null);
+  const log = logPick?.key === windowKey ? logPick.log : longWindow;
+  const setLog = (v: boolean) => setLogPick({ key: windowKey, log: v });
+  const shown = zoom?.key === windowKey ? data.slice(zoom.start, zoom.end + 1) : data;
+  const levels = (b: { mean: number; sd: number }) => SD_LEVELS.map((k) => b.mean + k * b.sd);
+  // Each axis fits what it draws in the zoomed range: its line(s), plus the SD lines when shown.
+  const leftAxis = fitAxis(
+    [
+      ...(bands !== "gold" ? shown.map((d) => d[priceKey]) : []),
+      ...(indexed && bands !== "price" ? shown.map((d) => d[goldKey]) : []),
+      ...(bands === "price" ? levels(stats.price) : []),
+      ...(indexed && bands === "gold" ? levels(stats.gold) : []),
+    ],
+    log
+  );
+  const rightAxis = indexed ? null : fitAxis([...shown.map((d) => d.avgGold), ...(bands === "gold" ? levels(stats.gold) : [])], log);
   const dp = r.mean < 0.01 ? 5 : 4;
   const goldLabel = avgDays > 1 ? `Gold ${avgDays}D avg` : "Gold M spot";
   return (
@@ -146,6 +225,32 @@ export function RatioChart({ r, avgDays, symbol }: { r: RatioResult; avgDays: nu
           </button>
         </div>
         {view === "absolute" && (
+          <div className="flex items-center gap-2" role="group" aria-label="Absolute scale">
+            <span className="text-xs text-[var(--pl-color-text-muted)]">Scale</span>
+            <div className="gn-seg">
+              <button type="button" aria-pressed={!indexed} onClick={() => setIndexed(false)}>
+                ₹
+              </button>
+              <button type="button" aria-pressed={indexed} onClick={() => setIndexed(true)}>
+                Indexed
+              </button>
+            </div>
+          </div>
+        )}
+        {view === "absolute" && (
+          <div className="flex items-center gap-2" role="group" aria-label="Axis">
+            <span className="text-xs text-[var(--pl-color-text-muted)]">Axis</span>
+            <div className="gn-seg">
+              <button type="button" aria-pressed={!log} onClick={() => setLog(false)}>
+                Linear
+              </button>
+              <button type="button" aria-pressed={log} onClick={() => setLog(true)}>
+                Log
+              </button>
+            </div>
+          </div>
+        )}
+        {view === "absolute" && (
           <div className="flex items-center gap-2" role="group" aria-label="Mean and SD lines">
             <span className="text-xs text-[var(--pl-color-text-muted)]">Mean &amp; SD lines</span>
             <div className="gn-seg">
@@ -159,7 +264,7 @@ export function RatioChart({ r, avgDays, symbol }: { r: RatioResult; avgDays: nu
           </div>
         )}
       </div>
-      <div style={{ height: 340 }}>
+      <div style={{ height: view === "absolute" ? 380 : 340 }}>
         <ResponsiveContainer>
           {view === "ratio" ? (
             <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
@@ -185,35 +290,81 @@ export function RatioChart({ r, avgDays, symbol }: { r: RatioResult; avgDays: nu
               <Line dataKey="ratio" stroke={INK} strokeWidth={1.4} dot={false} isAnimationActive={false} />
             </LineChart>
           ) : (
-            <LineChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
+            // Keyed on the window so the zoom bar resets when the period changes.
+            <LineChart key={windowKey} data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
               <CartesianGrid stroke={GRID} vertical={false} />
               {timeAxis()}
-              <YAxis yAxisId="p" hide={bands === "gold"} domain={["auto", "auto"]} tickFormatter={(v: number) => num(v)} tick={AXIS} width={56} tickLine={false} axisLine={false} />
-              <YAxis yAxisId="g" hide={bands === "price"} orientation="right" domain={["auto", "auto"]} tickFormatter={(v: number) => num(v)} tick={AXIS} width={64} tickLine={false} axisLine={false} />
+              <YAxis
+                yAxisId="p"
+                hide={!indexed && bands === "gold"}
+                scale={log ? "log" : "auto"}
+                domain={leftAxis?.domain ?? ["auto", "auto"]}
+                ticks={leftAxis?.ticks}
+                allowDataOverflow
+                tickFormatter={(v: number) => (indexed ? v.toFixed(0) : num(v))}
+                tick={AXIS}
+                width={56}
+                tickLine={false}
+                axisLine={false}
+              />
+              {!indexed && (
+                <YAxis
+                  yAxisId="g"
+                  hide={bands === "price"}
+                  orientation="right"
+                  scale={log ? "log" : "auto"}
+                  domain={rightAxis?.domain ?? ["auto", "auto"]}
+                  ticks={rightAxis?.ticks}
+                  allowDataOverflow
+                  tickFormatter={(v: number) => num(v)}
+                  tick={AXIS}
+                  width={64}
+                  tickLine={false}
+                  axisLine={false}
+                />
+              )}
+              {indexed && <ReferenceLine yAxisId="p" y={100} stroke="#c9ccd1" />}
               <Tooltip
                 content={({ active, payload }: TipProps<(typeof data)[number]>) =>
                   active && payload?.[0]?.payload ? (
                     <TipBox
                       title={dayLabel(payload[0].payload!.date)}
-                      rows={[
-                        [symbol, inr(payload[0].payload!.price, 2), INK],
-                        [goldLabel, inr(payload[0].payload!.avgGold), GOLD],
-                      ]}
+                      rows={
+                        indexed
+                          ? [
+                              [symbol, `${payload[0].payload!.priceIdx.toFixed(1)} · ${inr(payload[0].payload!.price, 2)}`, INK],
+                              [goldLabel, `${payload[0].payload!.goldIdx.toFixed(1)} · ${inr(payload[0].payload!.avgGold)}`, GOLD],
+                            ]
+                          : [
+                              [symbol, inr(payload[0].payload!.price, 2), INK],
+                              [goldLabel, inr(payload[0].payload!.avgGold), GOLD],
+                            ]
+                      }
                       levels={
                         bands === "price"
-                          ? { label: `${symbol} levels`, avg: stats.price.mean, sd: stats.price.sd, value: payload[0].payload!.price, format: (v) => inr(v) }
+                          ? { label: `${symbol} levels`, avg: stats.price.mean, sd: stats.price.sd, value: payload[0].payload![priceKey], format: absFmt }
                           : bands === "gold"
-                            ? { label: `${goldLabel} levels`, avg: stats.gold.mean, sd: stats.gold.sd, value: payload[0].payload!.avgGold, format: (v) => inr(v) }
+                            ? { label: `${goldLabel} levels`, avg: stats.gold.mean, sd: stats.gold.sd, value: payload[0].payload![goldKey], format: absFmt }
                             : undefined
                       }
                     />
                   ) : null
                 }
               />
-              {bands === "price" && sdLines(stats.price.mean, stats.price.sd, (v) => inr(v), { yAxisId: "p", prefix: symbol })}
-              {bands === "gold" && sdLines(stats.gold.mean, stats.gold.sd, (v) => inr(v), { yAxisId: "g", prefix: "Gold" })}
-              {bands !== "gold" && <Line yAxisId="p" dataKey="price" stroke={INK} strokeWidth={1.4} dot={false} isAnimationActive={false} />}
-              {bands !== "price" && <Line yAxisId="g" dataKey="avgGold" stroke={GOLD} strokeWidth={1.4} dot={false} isAnimationActive={false} />}
+              {bands === "price" && sdLines(stats.price.mean, stats.price.sd, absFmt, { yAxisId: "p", prefix: symbol, log })}
+              {bands === "gold" && sdLines(stats.gold.mean, stats.gold.sd, absFmt, { yAxisId: goldAxis, prefix: "Gold", log })}
+              {bands !== "gold" && <Line yAxisId="p" dataKey={priceKey} stroke={INK} strokeWidth={1.4} dot={false} isAnimationActive={false} />}
+              {bands !== "price" && <Line yAxisId={goldAxis} dataKey={goldKey} stroke={GOLD} strokeWidth={1.4} dot={false} isAnimationActive={false} />}
+              <Brush
+                dataKey="t"
+                height={22}
+                stroke="#9a9ca1"
+                travellerWidth={8}
+                tickFormatter={(v: number) => tickMonth(v)}
+                onChange={(e) => {
+                  if (typeof e.startIndex === "number" && typeof e.endIndex === "number") setZoom({ key: windowKey, start: e.startIndex, end: e.endIndex });
+                }}
+              />
             </LineChart>
           )}
         </ResponsiveContainer>
@@ -243,15 +394,16 @@ export function RatioChart({ r, avgDays, symbol }: { r: RatioResult; avgDays: nu
             {bands !== "gold" && (
               <span>
                 <i style={{ background: INK }} />
-                {symbol} (left, ₹)
+                {indexed ? `${symbol} (indexed)` : `${symbol} (left, ₹)`}
               </span>
             )}
             {bands !== "price" && (
               <span>
                 <i style={{ background: GOLD }} />
-                {goldLabel} (right, ₹/10g)
+                {indexed ? `${goldLabel} (indexed)` : `${goldLabel} (right, ₹/10g)`}
               </span>
             )}
+            {indexed && baseDate && <span>100 = {dayLabel(baseDate)}</span>}
             {bands !== "none" && (
               <>
                 <span>
