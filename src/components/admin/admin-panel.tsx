@@ -34,6 +34,12 @@ interface PreviewRow {
   status: "new" | "same" | "changed";
 }
 
+// fetch() rejects (Chrome: "Failed to fetch") only when no reply arrived at all — a dropped
+// connection, VPN or blocker — never for an HTTP error, so this is the one case worth retrying.
+class NetworkError extends Error {}
+const NO_REPLY = "Couldn't reach the server — check your connection.";
+const STATUS_RETRY_MS = [1000, 3000];
+
 function readSecret(): string {
   try {
     return localStorage.getItem(SECRET_KEY) ?? "";
@@ -65,6 +71,7 @@ export function AdminPanel() {
   const [status, setStatus] = useState<Status | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
     setSecret(readSecret()); // eslint-disable-line react-hooks/set-state-in-effect
@@ -76,6 +83,8 @@ export function AdminPanel() {
         method: body === undefined ? "GET" : "POST",
         headers: { "x-admin-secret": secret, "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
+      }).catch(() => {
+        throw new NetworkError(NO_REPLY);
       });
       const json = await res.json().catch(() => ({}));
       if (res.status === 401) {
@@ -90,12 +99,22 @@ export function AdminPanel() {
     [secret]
   );
 
+  // Status is a read, so a dropped connection is retried twice (after 1 s, then 3 s) before giving up.
   const refresh = useCallback(async () => {
-    try {
-      const s = await call<Omit<Status, "fetchedAt">>("/api/admin/status");
-      setStatus({ ...s, fetchedAt: Date.now() });
-    } catch (err) {
-      setMessage({ tone: "bad", text: err instanceof Error ? err.message : "Could not load status" });
+    setStatusError(null);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const s = await call<Omit<Status, "fetchedAt">>("/api/admin/status");
+        setStatus({ ...s, fetchedAt: Date.now() });
+        return;
+      } catch (err) {
+        if (err instanceof NetworkError && attempt < STATUS_RETRY_MS.length) {
+          await new Promise((r) => setTimeout(r, STATUS_RETRY_MS[attempt]));
+          continue;
+        }
+        setStatusError(err instanceof Error ? err.message : "Could not load status");
+        return;
+      }
     }
   }, [call]);
 
@@ -175,7 +194,7 @@ export function AdminPanel() {
           </p>
         )}
         <div className="gn-stack">
-          <StatusCard status={status} />
+          <StatusCard status={status} error={statusError} onRetry={refresh} />
           <GoldUpload call={call} busy={busy} run={run} />
           <AceUpload call={call} busy={busy} run={run} />
           <ManualGold call={call} busy={busy} run={run} />
@@ -190,62 +209,76 @@ export function AdminPanel() {
 type Call = <T>(path: string, body?: unknown) => Promise<T>;
 type Run = (label: string, f: () => Promise<string>) => Promise<void>;
 
-function StatusCard({ status }: { status: Status | null }) {
-  if (!status) return <div className="gn-card">Loading status…</div>;
+function StatusRetry({ error, onRetry }: { error: string; onRetry: () => void }) {
   return (
-    <section className="pl-panel" aria-label="Data status">
-      <div className="pl-band">
-        Data status <span className="pl-band-unit">{status.database ? "Neon Postgres" : "no DATABASE_URL — read-only seed history"}</span>
-      </div>
-      <table className="aa-kv">
-        <tbody>
-          <tr>
-            <th>Latest Gold M spot</th>
-            <td>{status.gold ? `${inr(status.gold.price)} · ${dayLabel(status.gold.date)}` : "—"}</td>
-          </tr>
-          <tr>
-            <th>Latest Muthoot close</th>
-            <td>{status.muthoot ? `${inr(status.muthoot.price, 2)} · ${dayLabel(status.muthoot.date)}` : "—"}</td>
-          </tr>
-          <tr>
-            <th>Latest Manappuram close</th>
-            <td>{status.manappuram ? `${inr(status.manappuram.price, 2)} · ${dayLabel(status.manappuram.date)}` : "—"}</td>
-          </tr>
-          <tr>
-            <th>History</th>
-            <td>
-              {status.rows} dates · {status.sessions} sessions with both shares · from {status.firstDate ?? "—"}
-            </td>
-          </tr>
-          <tr>
-            <th>DHAN</th>
-            <td>
-              {status.dhan.configured ? (
-                <>
-                  client {status.dhan.clientId} · token saved {stamp(status.dhan.updatedAt)} · <TokenExpiry iso={status.dhan.expiresAt} now={status.fetchedAt} />
-                </>
-              ) : (
-                "not set"
-              )}
-            </td>
-          </tr>
-          <tr>
-            <th>Sessions still on carried-forward gold (last 45 days)</th>
-            <td>{status.missingGold.length ? status.missingGold.map((d) => dayLabel(d, false)).join(", ") : "none"}</td>
-          </tr>
-          <tr>
-            <th>Multiples (PE, P/BV, Mcap/Sales)</th>
-            <td>
-              {status.multiples
-                ? Object.entries(status.multiples)
-                    .map(([k, v]) => `${k}: Ace ${v.ace} days to ${v.lastAce ? dayLabel(v.lastAce, false) : "—"}, ${v.derived} price-updated to ${v.last ? dayLabel(v.last, false) : "—"}`)
-                    .join(" · ")
-                : "not set up — run setup"}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <div className="gn-tile gn-tile--bad flex flex-wrap items-center gap-3" role="status">
+      <span>Status didn&apos;t load: {error}</span>
+      <button type="button" className="aa-btn" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function StatusCard({ status, error, onRetry }: { status: Status | null; error: string | null; onRetry: () => void }) {
+  if (!status) return error ? <StatusRetry error={error} onRetry={onRetry} /> : <div className="gn-card">Loading status…</div>;
+  return (
+    <>
+      {error && <StatusRetry error={error} onRetry={onRetry} />}
+      <section className="pl-panel" aria-label="Data status">
+        <div className="pl-band">
+          Data status <span className="pl-band-unit">{status.database ? "Neon Postgres" : "no DATABASE_URL — read-only seed history"}</span>
+        </div>
+        <table className="aa-kv">
+          <tbody>
+            <tr>
+              <th>Latest Gold M spot</th>
+              <td>{status.gold ? `${inr(status.gold.price)} · ${dayLabel(status.gold.date)}` : "—"}</td>
+            </tr>
+            <tr>
+              <th>Latest Muthoot close</th>
+              <td>{status.muthoot ? `${inr(status.muthoot.price, 2)} · ${dayLabel(status.muthoot.date)}` : "—"}</td>
+            </tr>
+            <tr>
+              <th>Latest Manappuram close</th>
+              <td>{status.manappuram ? `${inr(status.manappuram.price, 2)} · ${dayLabel(status.manappuram.date)}` : "—"}</td>
+            </tr>
+            <tr>
+              <th>History</th>
+              <td>
+                {status.rows} dates · {status.sessions} sessions with both shares · from {status.firstDate ?? "—"}
+              </td>
+            </tr>
+            <tr>
+              <th>DHAN</th>
+              <td>
+                {status.dhan.configured ? (
+                  <>
+                    client {status.dhan.clientId} · token saved {stamp(status.dhan.updatedAt)} · <TokenExpiry iso={status.dhan.expiresAt} now={status.fetchedAt} />
+                  </>
+                ) : (
+                  "not set"
+                )}
+              </td>
+            </tr>
+            <tr>
+              <th>Sessions still on carried-forward gold (last 45 days)</th>
+              <td>{status.missingGold.length ? status.missingGold.map((d) => dayLabel(d, false)).join(", ") : "none"}</td>
+            </tr>
+            <tr>
+              <th>Multiples (PE, P/BV, Mcap/Sales)</th>
+              <td>
+                {status.multiples
+                  ? Object.entries(status.multiples)
+                      .map(([k, v]) => `${k}: Ace ${v.ace} days to ${v.lastAce ? dayLabel(v.lastAce, false) : "—"}, ${v.derived} price-updated to ${v.last ? dayLabel(v.last, false) : "—"}`)
+                      .join(" · ")
+                  : "not set up — run setup"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }
 
