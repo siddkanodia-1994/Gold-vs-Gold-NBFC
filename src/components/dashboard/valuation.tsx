@@ -1,34 +1,47 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import type { AlignedRow } from "@/lib/analytics/series";
 import { COMPANIES, type CompanyKey } from "@/lib/instruments";
 import { METRIC_LABELS, type Metric } from "@/lib/multiples/types";
 import {
   computeTargetPrices,
-  GOLD_AT_OPTIONS,
+  CUSTOM_GOLD,
   MULTIPLE_METHODS,
   PERIOD_OPTIONS,
   periodOf,
   SCENARIOS,
+  SD_BASE_OPTIONS,
+  SD_SPREAD_OPTIONS,
+  sdLevelsFor,
+  sdLevelsText,
+  sdText,
+  TODAY_GOLD_OPTIONS,
+  valuationSpan,
+  type BestFitBasis,
   type CompanyInputs,
   type InputField,
   type MethodKey,
   type PeriodKey,
   type Scenario,
+  type SdLevels,
   type ValuationSettings,
 } from "@/lib/valuation/model";
 import type { ValuationModelData } from "@/lib/valuation/store";
 import { fiscalYearOf, fyLabel, inputsForTargetYear, targetYearOptions } from "@/lib/valuation/target-year";
 import { Pct } from "./common";
 import { dayLabel, inr, num } from "./format";
+import { InfoLines, InfoTip } from "./info-tip";
 import { companySeries, metricView, type MultiplesData } from "./multiples";
 
 // The Valuation Model tab, laid out as the AMC dashboard's: the target-year
 // table on top (FY28E by default; P/B, PE or Mcap/Sales), then the Target Price table --
-// Ratio, Best fit and that multiple, Bear / Base / Bull, weighted -- with
-// its settings beside it. Anyone can view; edits need the admin password.
+// Ratio, Best fit and that multiple, Bear / Base / Bull at the SD levels,
+// weighted -- with its settings beside it (as AMC's since 2026-12-03: method
+// notes behind ⓘ, one SD setting with per-company levels, one shared Period /
+// gold average / today's gold, Best fit model or Model SD). Anyone can view
+// and try settings; saving them, and editing inputs, needs the admin password.
 
 const SECRET_KEY = "gold-nbfc-admin-secret";
 const SCENARIO_LABEL = { bear: "Bear", base: "Base", bull: "Bull" } as const;
@@ -204,12 +217,16 @@ const MULTIPLE_ORDER: Metric[] = ["pbv", "pe", "mcapSales"];
 const MULTIPLE_OPTIONS = MULTIPLE_ORDER.map((m) => ({ key: m, label: METRIC_LABELS[m].short }));
 const PERIOD_SEG = PERIOD_OPTIONS.map((p) => ({ key: p.key, label: p.key }));
 
-function goldAtText(n: number): string {
-  return GOLD_AT_OPTIONS.find((o) => o.value === n)?.label.toLowerCase() ?? `${n}D avg`;
+function todayGoldText(n: number): string {
+  return TODAY_GOLD_OPTIONS.find((o) => o.value === n)?.label.toLowerCase() ?? `${n}D avg`;
 }
 
 function goldDaysText(n: number): string {
   return n > 1 ? `${n}D-avg gold` : "spot gold";
+}
+
+function yearsBetween(from: string, to: string): string {
+  return `${((Date.parse(to) - Date.parse(from)) / (365.25 * 86_400_000)).toFixed(1)}Y`;
 }
 
 export function ValuationSection({
@@ -235,6 +252,8 @@ export function ValuationSection({
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [local, setLocal] = useState<Partial<ValuationSettings>>({});
   const [saving, setSaving] = useState(false);
+  // "Apply to": whether an SD level change sets this company's own levels or the default.
+  const [sdScope, setSdScope] = useState<"company" | "all">("all");
   const editable = Boolean(secret) && Boolean(data);
 
   const saved = data?.settings;
@@ -326,27 +345,61 @@ export function ValuationSection({
   const yearSeg = <Seg value={String(settings.targetFy)} options={yearOptions} onChange={(v) => set({ targetFy: Number(v) })} label="Target year" />;
   const incomeMissing = block.perShare === null && (inputs.sharesCr ?? null) !== null && (yearInputs[def.incomeField] ?? null) === null;
 
-  const methodRows: { key: MethodKey; name: string; how: string }[] = [
+  const levels = table.levels;
+  const coShort = co.name.split(" ")[0];
+  const methodRows: { key: MethodKey; name: string; tag: string; lines: [string, string][] }[] = [
     {
       key: "ratio",
       name: "Ratio",
-      how: table.ratio
-        ? `Price ÷ ${goldDaysText(settings.ratioGoldDays)} (${settings.ratioPeriod}, ${table.ratio.n} sessions): −1 SD / Mean / +1 SD × today's gold (${goldAtText(settings.ratioGoldAt)} ${inr(table.ratio.gold)})`
-        : "Not enough sessions in this period.",
+      tag: table.ratio ? `From ${dayLabel(table.ratio.from)} · ${table.ratio.n} sessions` : "Not enough sessions",
+      lines: table.ratio
+        ? [
+            ["Built on", `Price ÷ ${goldDaysText(settings.historyGoldDays)}, ${table.ratio.n} sessions from ${dayLabel(table.ratio.from)}`],
+            ["Mean · SD", `${table.ratio.mean.toFixed(5)} · ${table.ratio.sd.toFixed(5)} (population SD, as the Ratio tab)`],
+            ["Today's gold", table.gold === null ? "Type a Custom gold price" : `${todayGoldText(settings.todayGold)} ${inr(table.gold)}`],
+            ["Price", `(mean + SD level × SD) × today's gold, at ${sdLevelsText(levels)}`],
+          ]
+        : [["Period", "Not enough sessions in this period."]],
     },
     {
       key: "bestFit",
       name: "Best fit line",
-      how: table.bestFit
-        ? `Line fitted on ${settings.bestFitPeriod} with ${goldDaysText(settings.bestFitGoldDays)} (R² ${table.bestFit.r2.toFixed(2)}, ${table.bestFit.n} sessions), read at ${goldAtText(settings.bestFitGoldAt)} (${inr(table.bestFit.gold)}) −${settings.bestFitPct}% / as is / +${settings.bestFitPct}%`
-        : "Not enough sessions in this period.",
+      tag: table.bestFit
+        ? settings.bestFitBasis === "modelSd"
+          ? `R² ${table.bestFit.r2.toFixed(2)} · Model SD ${(table.bestFit.ratioSd * 100).toFixed(2)}%`
+          : `R² ${table.bestFit.r2.toFixed(2)} · SD ${(table.bestFit.sd * 100).toFixed(2)}%${table.bestFit.typed ? " (typed)" : ""}`
+        : "Not enough sessions",
+      lines: table.bestFit
+        ? [
+            ["Line", `Price = ${table.bestFit.slope.toFixed(6)} × ${goldDaysText(settings.historyGoldDays)} ${table.bestFit.intercept < 0 ? "−" : "+"} ${num(Math.abs(table.bestFit.intercept), 2)}`],
+            ["Fitted on", `${table.bestFit.n} sessions from ${dayLabel(table.bestFit.from)} · R² ${table.bestFit.r2.toFixed(2)}`],
+            ...((settings.bestFitBasis === "modelSd"
+              ? [
+                  ["Model SD", `Today's model value ₹${num(table.bestFit.modelValue, 0)} × (mean ${table.bestFit.ratioMean.toFixed(3)} + SD level × SD ${table.bestFit.ratioSd.toFixed(3)}) of Share price ÷ Model`],
+                ]
+              : [
+                  ["Target", table.bestFit.target === null ? "Type a Custom gold price" : `The line at today's gold (${inr(table.gold)}): ₹${num(table.bestFit.target, 0)}`],
+                  ["SD %", `${(table.bestFit.sd * 100).toFixed(2)}% ${table.bestFit.typed ? `typed (auto ${(table.bestFit.autoSd * 100).toFixed(2)}%)` : "auto: the SD of Share price ÷ Model over the period"}`],
+                  ["Price", "Target × (1 + SD level × SD %); a level at ₹0 or below is blank"],
+                ]) as [string, string][]),
+            ["Levels", sdLevelsText(levels)],
+          ]
+        : [["Period", "Not enough sessions in this period."]],
     },
     {
       key: "multiple",
       name: def.name,
-      how: `${ty}E ${def.income.toLowerCase()} × target ${METRIC_LABELS[settings.multiple].short} ÷ shares, discounted 2 periods (${ty1}, ${ty2} rates)${
-        SCENARIOS.some((k) => block.fromBand[k]) ? `; blank multiples use the ${multiplesPeriod} −1 SD / Mean / +1 SD` : ""
-      }${block.perShare === null ? ` — enter the ${ty}E inputs above` : ""}`,
+      tag: SCENARIOS.map((k) => (block.multiples[k] === null ? "—" : block.multiples[k]!.toFixed(1))).join(" / ") + "x",
+      lines: [
+        ["Price", `${ty}E ${def.income.toLowerCase()} × target ${METRIC_LABELS[settings.multiple].short} ÷ shares, discounted 2 periods (${ty1}, ${ty2} rates)`],
+        [
+          "Multiples",
+          SCENARIOS.some((k) => block.fromBand[k])
+            ? `Blank ones use the ${multiplesPeriod} band at ${sdLevelsText(levels)}; typed ones as entered`
+            : "As typed in the table above",
+        ],
+        ...(block.perShare === null ? ([["Missing", `Enter the ${ty}E inputs above`]] as [string, string][]) : []),
+      ],
     },
   ];
   const weightTotal = settings.weights.ratio + settings.weights.bestFit + settings.weights.multiple;
@@ -354,6 +407,31 @@ export function ValuationSection({
     .filter((m) => table.shares[m] !== null)
     .map((m) => `${methodRows.find((r) => r.key === m)!.name} ${Math.round(table.shares[m]! * 100)}%`)
     .join(" · ");
+  const rescaled = weightTotal !== 100 || (["ratio", "bestFit", "multiple"] as MethodKey[]).some((m) => settings.weights[m] > 0 && table.shares[m] === null);
+
+  // SD levels: on "company" a change sets this company's own levels, on "all" the default.
+  const ownLevels = settings.sdLevelsBy[company] ?? null;
+  const shownLevels: SdLevels = sdScope === "company" ? sdLevelsFor(settings, company) : settings.sdLevels;
+  const setLevels = (patch: Partial<SdLevels>) => {
+    if (sdScope === "company") set({ sdLevelsBy: { ...settings.sdLevelsBy, [company]: { ...shownLevels, ...patch } } });
+    else set({ sdLevels: { ...settings.sdLevels, ...patch } });
+  };
+  const clearOwnLevels = () => {
+    const next = { ...settings.sdLevelsBy };
+    delete next[company];
+    set({ sdLevelsBy: next });
+  };
+  const ownList = COMPANIES.filter((c) => settings.sdLevelsBy[c.key]).map((c) => `${c.name.split(" ")[0]} ${sdLevelsText(settings.sdLevelsBy[c.key]!)}`);
+
+  // Period: the window's years for the All / From labels.
+  const lastDate = rows.at(-1)?.date ?? null;
+  const span = valuationSpan(rows, settings);
+  const allLabel = rows.length && lastDate ? `All · ${yearsBetween(rows[0].date, lastDate)}` : "All";
+  const pickTodayGold = (v: number) => {
+    // Custom starts its box at the gold the previous choice gave.
+    if (v === CUSTOM_GOLD && settings.customGold === null) set({ todayGold: v, customGold: table.gold === null ? null : Math.round(table.gold) });
+    else set({ todayGold: v });
+  };
 
   return (
     <div className="gn-stack">
@@ -439,7 +517,7 @@ export function ValuationSection({
                   <th scope="row">{def.multiple}</th>
                   {def.fields.map((f, i) => {
                     const k = SCENARIOS[i];
-                    const bandValue = band ? band.mean + (i - 1) * band.sd : null;
+                    const bandValue = band ? band.mean + table.k[k] * band.sd : null;
                     const value = inputs[f] ?? null;
                     return (
                       <td key={f} className={editable ? "vs-in" : undefined}>
@@ -500,7 +578,9 @@ export function ValuationSection({
                 <tr>
                   <th scope="col">Multiple</th>
                   <th scope="col">Current</th>
-                  <th scope="col">{multiplesPeriod} −1 SD / Mean / +1 SD</th>
+                  <th scope="col">
+                    {multiplesPeriod} {sdLevelsText(table.levels)}
+                  </th>
                   <th scope="col">Per share (TTM)</th>
                 </tr>
               </thead>
@@ -512,7 +592,7 @@ export function ValuationSection({
                     <tr key={m} className={m === settings.multiple ? "vs-strong" : undefined}>
                       <th scope="row">{METRIC_LABELS[m].short}</th>
                       <td>{b ? `${b.current.toFixed(2)}x` : "—"}</td>
-                      <td>{b ? `${(b.mean - b.sd).toFixed(2)} / ${b.mean.toFixed(2)} / ${(b.mean + b.sd).toFixed(2)}` : "—"}</td>
+                      <td>{b ? SCENARIOS.map((k) => (b.mean + table.k[k] * b.sd).toFixed(2)).join(" / ") : "—"}</td>
                       <td>
                         {perShare === null ? "—" : `₹${num(perShare, 1)}`}
                         <br />
@@ -532,8 +612,8 @@ export function ValuationSection({
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
           {editable
-            ? `Blue cells save straight away. Grey multiples are the ${multiplesPeriod} −1 SD / Mean / +1 SD of the chosen multiple; type to override, clear to go back to the band.`
-            : `Unlock with the admin password to edit. Grey italic multiples are the ${multiplesPeriod} −1 SD / Mean / +1 SD of the chosen multiple (used until one is typed).`}{" "}
+            ? `Blue cells save straight away. Grey multiples are the chosen multiple's ${multiplesPeriod} band at the Target Price SD levels (${sdLevelsText(table.levels)}); type to override, clear to go back to the band.`
+            : `Unlock with the admin password to edit. Grey italic multiples are the chosen multiple's ${multiplesPeriod} band at the Target Price SD levels (${sdLevelsText(table.levels)}), used until one is typed.`}{" "}
           Shares and discount rates are shared by all three multiples and every target year (the first rate is always the step back from the target year, the second the step after); each multiple keeps its own {ty}E figure and targets. Upsides use{" "}
           {cmpIsLive ? "today's live price" : "the last close"}.
         </p>
@@ -546,27 +626,44 @@ export function ValuationSection({
             ₹ per share · vs {cmpIsLive ? "live price" : "last close"} {inr(cmp, 2)}
           </span>
         </div>
-        <div className="vm-grid">
-          <table className="vm-t">
+        <div className="tp-grid">
+          <table className="tp-t">
+            <colgroup>
+              <col className="tp-col-method" />
+              <col className="tp-col-weight" />
+              <col />
+              <col />
+              <col />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">Method</th>
-                <th scope="col" className="vm-wcol">
+                <th scope="col" className="tp-wcol">
                   Weight
                 </th>
-                <th scope="col">Bear</th>
-                <th scope="col">Base</th>
-                <th scope="col">Bull</th>
+                {SCENARIOS.map((k) => (
+                  <th key={k} scope="col">
+                    {SCENARIO_LABEL[k]}
+                    <small>{sdText(table.k[k])}</small>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {methodRows.map((r) => (
                 <tr key={r.key}>
                   <th scope="row">
-                    <b>{r.name}</b>
-                    <small>{r.how}</small>
+                    <span className="tp-m">
+                      <b>{r.name}</b>
+                      <InfoTip label={r.name}>
+                        <InfoLines lines={r.lines} />
+                      </InfoTip>
+                      <span className="tp-tag" title={r.tag}>
+                        {r.tag}
+                      </span>
+                    </span>
                   </th>
-                  <td className="vm-wcol">
+                  <td className="tp-wcol">
                     <select
                       className="vm-sel vm-w"
                       aria-label={`${r.name} weight`}
@@ -591,12 +688,22 @@ export function ValuationSection({
                   })}
                 </tr>
               ))}
-              <tr className="vm-avg">
+              <tr className="tp-avg">
                 <th scope="row">
-                  <b>Weighted average</b>
-                  <small>{mix || "no method has a value yet"}</small>
+                  <span className="tp-m">
+                    <b>Weighted average</b>
+                    <InfoTip label="Weighted average">
+                      <InfoLines
+                        lines={[
+                          ["Weights used", mix || "No method has a value yet"],
+                          ["Rule", "A method with no value is left out; the others are scaled up to 100%"],
+                        ]}
+                      />
+                    </InfoTip>
+                    {rescaled && <span className="tp-tag">rescaled to 100%</span>}
+                  </span>
                 </th>
-                <td className="vm-wcol">
+                <td className="tp-wcol">
                   <span className={`vm-total vm-total--${weightTotal === 100 ? "ok" : "off"}`} title={weightTotal === 100 ? undefined : "Scaled to 100%"}>
                     {weightTotal}%
                   </span>
@@ -614,147 +721,277 @@ export function ValuationSection({
             </tbody>
           </table>
 
-          <table className="vm-t vm-inputs">
-            <colgroup>
-              <col className="vm-col-label" />
-              <col />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" colSpan={2}>
-                  Settings
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="vm-grp">
-                <td colSpan={2}>Ratio</td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Period <small>window for the mean and SD</small>
-                </th>
-                <td>
-                  <Seg value={settings.ratioPeriod} options={PERIOD_SEG} onChange={(v: PeriodKey) => set({ ratioPeriod: v })} label="Ratio period" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  History gold avg (days) <small>the ratio is built on</small>
-                </th>
-                <td>
-                  <DaysInput value={settings.ratioGoldDays} onChange={(v) => set({ ratioGoldDays: v })} label="Ratio gold average (days)" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Today&apos;s gold <small>multiplied into the mean ratio</small>
-                </th>
-                <td>
-                  <GoldAtSelect value={settings.ratioGoldAt} onChange={(v) => set({ ratioGoldAt: v })} label="Ratio today's gold" />
-                </td>
-              </tr>
-              <tr className="vm-grp">
-                <td colSpan={2}>Best fit</td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Period <small>window the line is fitted on</small>
-                </th>
-                <td>
-                  <Seg value={settings.bestFitPeriod} options={PERIOD_SEG} onChange={(v: PeriodKey) => set({ bestFitPeriod: v })} label="Best fit period" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Line gold avg (days) <small>the line is fitted on</small>
-                </th>
-                <td>
-                  <DaysInput value={settings.bestFitGoldDays} onChange={(v) => set({ bestFitGoldDays: v })} label="Best fit gold average (days)" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Gold <small>where the line is read</small>
-                </th>
-                <td>
-                  <GoldAtSelect value={settings.bestFitGoldAt} onChange={(v) => set({ bestFitGoldAt: v })} label="Best fit gold" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Gold −/+ (%)</th>
-                <td>
-                  <input
-                    className="vm-in"
-                    inputMode="decimal"
-                    aria-label="Best fit gold move (%)"
-                    value={settings.bestFitPct}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (e.target.value === "" || (Number.isFinite(n) && n >= 0 && n < 100)) set({ bestFitPct: e.target.value === "" ? 0 : n });
-                    }}
-                  />
-                </td>
-              </tr>
-              <tr className="vm-grp">
-                <td colSpan={2}>Multiple</td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Method <small>third row of the table</small>
-                </th>
-                <td>
-                  <Seg value={settings.multiple} options={MULTIPLE_OPTIONS} onChange={(m) => set({ multiple: m })} label="Multiple method" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  Target year <small>built on, then discounted 2 years</small>
-                </th>
-                <td>{yearSeg}</td>
-              </tr>
-              <tr className="vm-ro">
-                <td colSpan={2}>
-                  {editable ? (
-                    <>
-                      <button type="button" className="aa-btn" disabled={saving || !dirty} onClick={saveDefaults}>
-                        {saving ? "Saving…" : "Save as default"}
-                      </button>{" "}
-                      <small>{dirty ? "shared with everyone, for both companies" : "on the saved settings"}</small>
-                    </>
-                  ) : (
-                    <small>Changes here are for this view only; unlock to save them as the default.</small>
-                  )}
-                  {dirty && (
-                    <>
-                      {" "}
-                      <button
-                        type="button"
-                        className="aa-btn aa-btn--ghost"
-                        onClick={() => {
-                          setLocal({});
-                          onMultiplesPeriod(null);
-                        }}
-                      >
-                        Back to saved
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div className="tp-set" role="group" aria-label="Target Price settings">
+            <div className="tp-set-head">Settings</div>
+            <p className="tp-grp">SD levels · all methods</p>
+            <SetRow label="Apply to" note="Whether a change here sets this company's own SD levels, or the default that a company without its own levels follows.">
+              <Seg
+                value={sdScope}
+                options={[
+                  { key: "company", label: coShort },
+                  { key: "all", label: "Both (default)" },
+                ]}
+                onChange={setSdScope}
+                label="SD levels apply to"
+              />
+            </SetRow>
+            <SetRow label="Base" note="How many SD from the mean the Base case sits.">
+              <SdSelect value={shownLevels.base} options={SD_BASE_OPTIONS} text={sdText} onChange={(v) => setLevels({ base: v })} label="Base SD level" />
+            </SetRow>
+            <SetRow label="Bear / Bull" note={`How far Bear and Bull sit either side of Base, in SD. Now: ${sdLevelsText(shownLevels)}.`}>
+              <SdSelect value={shownLevels.spread} options={SD_SPREAD_OPTIONS} text={(v) => `± ${v} SD`} onChange={(v) => setLevels({ spread: v })} label="Bear / Bull spread (SD)" />
+            </SetRow>
+            <div className="tp-note">
+              <span>
+                {sdScope === "company"
+                  ? ownLevels
+                    ? `${coShort}: own levels · default ${sdLevelsText(settings.sdLevels)}`
+                    : `${coShort} follows the default, ${sdLevelsText(settings.sdLevels)}`
+                  : "The default for a company without its own levels"}
+              </span>
+              <InfoTip label="SD levels">
+                <p>
+                  {sdScope === "company"
+                    ? ownLevels
+                      ? `${coShort} has its own levels (${sdLevelsText(ownLevels)}); the default is ${sdLevelsText(settings.sdLevels)}. `
+                      : `${coShort} follows the default (${sdLevelsText(settings.sdLevels)}); changing the levels here gives it its own. `
+                    : `The default for a company without its own levels${ownList.length ? `; own levels: ${ownList.join(", ")}` : ""}. `}
+                  Saved for everyone with Save as default.
+                </p>
+              </InfoTip>
+              {sdScope === "company" && ownLevels && (
+                <button type="button" className="aa-btn aa-btn--ghost tp-mini" onClick={clearOwnLevels}>
+                  Back to default
+                </button>
+              )}
+            </div>
+
+            <p className="tp-grp">Ratio and Best fit</p>
+            <SetRow
+              label="Period"
+              note="One window for both methods: the Ratio's mean and SD are taken over it, and the Best fit line is fitted on it. From picks a start date; the window runs to the latest session."
+            >
+              <div className="tp-period">
+                <Seg
+                  value={settings.periodFrom ? ("From" as const) : settings.period}
+                  options={[...PERIOD_SEG.map((o) => (o.key === "All" ? { ...o, label: allLabel } : o)), { key: "From" as const, label: "From" }]}
+                  onChange={(v) => {
+                    if (v === "From") set({ periodFrom: span?.start ?? rows[0]?.date ?? null });
+                    else set({ period: v, periodFrom: null });
+                  }}
+                  label="Ratio and Best fit period"
+                />
+                {settings.periodFrom && (
+                  <span className="vm-inline">
+                    <input
+                      className="gn-date"
+                      type="date"
+                      aria-label="Period start date"
+                      value={settings.periodFrom}
+                      min={rows[0]?.date}
+                      max={lastDate ?? undefined}
+                      onChange={(e) => e.target.value && set({ periodFrom: e.target.value })}
+                    />
+                    {lastDate && <small>{yearsBetween(settings.periodFrom, lastDate)}</small>}
+                  </span>
+                )}
+              </div>
+            </SetRow>
+            <SetRow label="History gold avg" note="In days. One setting for both methods: the Ratio is built on this gold average, and the Best fit line is fitted on it.">
+              <DaysInput value={settings.historyGoldDays} onChange={(v) => set({ historyGoldDays: v })} label="History gold average (days)" />
+            </SetRow>
+            <SetRow
+              label="Today's gold"
+              note="The Ratio multiplies its mean ratio by this gold; Best fit model reads its line at it, the regression target (Model SD uses the line's own latest value). Custom takes a gold price you type (₹/10 g), the same for both companies."
+            >
+              <div className="vm-inline">
+                <select className="vm-sel" aria-label="Today's gold" value={settings.todayGold} onChange={(e) => pickTodayGold(Number(e.target.value))}>
+                  {TODAY_GOLD_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {settings.todayGold === CUSTOM_GOLD ? (
+                  <NumberBox value={settings.customGold} onChange={(v) => set({ customGold: v })} label="Custom gold (₹/10 g)" decimals={0} />
+                ) : (
+                  <small>{inr(table.gold)}</small>
+                )}
+              </div>
+            </SetRow>
+
+            <p className="tp-grp">Best fit</p>
+            <SetRow
+              label="Bear / Base / Bull from"
+              note={`Both use the line fitted on the Period and History gold avg above, at ${sdLevelsText(levels)}. Best fit model: the line read at Today's gold (the regression target) × (1 + SD level × the SD % below). Model SD: Share price ÷ Model at those levels × today's model value, centred on the ratio's own mean.`}
+            >
+              <Seg<BestFitBasis>
+                value={settings.bestFitBasis}
+                options={[
+                  { key: "bestFitModel", label: "Best fit model" },
+                  { key: "modelSd", label: "Model SD" },
+                ]}
+                onChange={(v) => set({ bestFitBasis: v })}
+                label="Best fit Bear / Base / Bull from"
+              />
+            </SetRow>
+            <SetRow
+              label="SD % (1 SD)"
+              note={`Best fit model's 1 SD move: the SD of Share price ÷ Model over the Period and History gold avg above${
+                table.bestFit ? ` (${(table.bestFit.autoSd * 100).toFixed(2)}% for ${coShort})` : ""
+              }. Type a % to use your own for ${coShort}; clear it to go back to the auto value. Save as default keeps it for everyone. Not used on Model SD.`}
+              dim={settings.bestFitBasis === "modelSd"}
+            >
+              <SdPctInput
+                key={company}
+                typed={settings.bestFitSdPctBy[company] ?? null}
+                autoSd={table.bestFit?.autoSd ?? null}
+                onChange={(v) => {
+                  const next = { ...settings.bestFitSdPctBy };
+                  if (v === null) delete next[company];
+                  else next[company] = v;
+                  set({ bestFitSdPctBy: next });
+                }}
+                label={`Best fit SD % for ${coShort}`}
+              />
+            </SetRow>
+
+            <p className="tp-grp">Multiple</p>
+            <SetRow label="Method" note="The third row of the table, and the target-year table above.">
+              <Seg value={settings.multiple} options={MULTIPLE_OPTIONS} onChange={(m) => set({ multiple: m })} label="Multiple method" />
+            </SetRow>
+            <SetRow label="Target year" note="The year the multiple's target is built on, then discounted two years back to today.">
+              {yearSeg}
+            </SetRow>
+            <div className="tp-save">
+              {editable ? (
+                <>
+                  <button type="button" className="aa-btn" disabled={saving || !dirty} onClick={saveDefaults}>
+                    {saving ? "Saving…" : "Save as default"}
+                  </button>
+                  <small>{dirty ? "Every setting here is shared, for both companies and everyone" : "On the saved settings"}</small>
+                </>
+              ) : (
+                <small>Changes here are for this view only; unlock to save them as the default.</small>
+              )}
+              {dirty && (
+                <button
+                  type="button"
+                  className="aa-btn aa-btn--ghost"
+                  onClick={() => {
+                    setLocal({});
+                    onMultiplesPeriod(null);
+                  }}
+                >
+                  Back to saved
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         {table.bestFit && table.bestFit.slope < 0 && (
           <p className="aa-warn" style={{ paddingTop: 10 }}>
-            The {settings.bestFitPeriod} best fit line slopes down (R² {table.bestFit.r2.toFixed(2)}), so its Bear sits above its Bull: a weak fit for this period.
+            The best fit line slopes down over this period (R² {table.bestFit.r2.toFixed(2)}): a weak fit, so read its Best fit targets with care.
           </p>
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
-          Gold is MCX Gold M spot (₹/10 g){table.ratio ? `, ratio window from ${dayLabel(table.ratio.from)}` : ""}. The {def.name} row is the Target Price Current of the {ty}E table above;
-          its {ty}E figure, shares, multiples and discount rates are edited there. Weighted average: methods without a value are left out and the rest rescaled to 100%.
+          Gold is MCX Gold M spot (₹/10 g). The {def.name} row is the Target Price Current of the {ty}E table above; its {ty}E figure, shares, multiples and discount
+          rates are edited there.
         </p>
       </section>
+    </div>
+  );
+}
+
+// One Target Price setting: its label with an ⓘ holding the description, then the control.
+function SetRow({ label, note, dim = false, children }: { label: string; note: string; dim?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={`tp-row${dim ? " is-dim" : ""}`}>
+      <span className="tp-row-label">
+        {label}
+        <InfoTip label={label}>
+          <p>{note}</p>
+        </InfoTip>
+      </span>
+      <div className="tp-row-ctl">{children}</div>
+    </div>
+  );
+}
+
+function SdSelect({ value, options, text, onChange, label }: { value: number; options: readonly number[]; text: (v: number) => string; onChange: (v: number) => void; label: string }) {
+  return (
+    <select className="vm-sel" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {text(o)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** A plain number box for a setting: commits on blur / Enter, Escape drops the edit; blank = null. */
+function NumberBox({ value, onChange, label, decimals }: { value: number | null; onChange: (v: number | null) => void; label: string; decimals: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelled = useRef(false);
+  const shown = value === null ? "" : value.toFixed(decimals);
+  const commit = () => {
+    if (cancelled.current || draft === null) {
+      cancelled.current = false;
+      setDraft(null);
+      return;
+    }
+    const text = draft.replace(/,/g, "").trim();
+    setDraft(null);
+    if (text === "") return onChange(null);
+    const n = Number(text);
+    if (Number.isFinite(n) && n > 0) onChange(n);
+  };
+  return (
+    <input
+      className="vm-in"
+      inputMode="decimal"
+      aria-label={label}
+      placeholder="—"
+      value={draft ?? shown}
+      onFocus={() => setDraft(shown)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Escape") {
+          cancelled.current = true;
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+// Best fit model's SD %: this company's typed % when there is one, else the auto SD, marked as such.
+function SdPctInput({ typed, autoSd, onChange, label }: { typed: number | null; autoSd: number | null; onChange: (v: number | null) => void; label: string }) {
+  const shown = typed !== null ? typed : autoSd !== null ? Number((autoSd * 100).toFixed(2)) : null;
+  return (
+    <div className="tp-sdpct">
+      <NumberBox
+        value={shown}
+        onChange={(v) => {
+          if (v === null) return onChange(null);
+          if (v >= 100) return;
+          // Committing the auto value unchanged keeps it auto.
+          if (typed === null && autoSd !== null && Math.abs(v - autoSd * 100) < 0.005) return;
+          onChange(v);
+        }}
+        label={label}
+        decimals={2}
+      />
+      {typed === null ? (
+        <small>auto</small>
+      ) : (
+        <button type="button" className="aa-btn aa-btn--ghost tp-mini" onClick={() => onChange(null)}>
+          Auto
+        </button>
+      )}
     </div>
   );
 }
@@ -774,17 +1011,5 @@ function DaysInput({ value, onChange, label }: { value: number; onChange: (v: nu
         if (Number.isInteger(n) && n >= 1 && n <= 250) onChange(n);
       }}
     />
-  );
-}
-
-function GoldAtSelect({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
-  return (
-    <select className="vm-sel" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
-      {GOLD_AT_OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
   );
 }

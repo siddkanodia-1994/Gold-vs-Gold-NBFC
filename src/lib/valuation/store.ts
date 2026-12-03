@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db, hasDatabase } from "../db/client";
 import { COMPANIES, type CompanyKey } from "../instruments";
-import { DEFAULT_INPUTS, DEFAULT_SETTINGS, INPUT_FIELDS, type CompanyInputs, type IncomeField, type InputField, type ValuationSettings } from "./model";
+import { DEFAULT_INPUTS, DEFAULT_SETTINGS, INPUT_FIELDS, normalizeSettings, type CompanyInputs, type IncomeField, type InputField, type ValuationSettings } from "./model";
 import { withEstimate } from "./target-year";
 
 // One JSON row per company ("inputs:muthoot") plus one for the shared
@@ -27,7 +27,8 @@ async function write(key: string, value: unknown): Promise<void> {
 export async function loadValuationModel(): Promise<ValuationModelData> {
   const inputs = Object.fromEntries(COMPANIES.map((c) => [c.key, { ...DEFAULT_INPUTS }])) as Record<CompanyKey, CompanyInputs>;
   if (!hasDatabase()) return { settings: DEFAULT_SETTINGS, inputs };
-  const settings = { ...DEFAULT_SETTINGS, ...((await read("settings")) as Partial<ValuationSettings> | null) };
+  // Rows saved before 2026-12-03 (a period / gold setting per method) are read into the shared settings.
+  const settings = normalizeSettings(await read("settings"));
   for (const c of COMPANIES) inputs[c.key] = { ...DEFAULT_INPUTS, ...((await read(`inputs:${c.key}`)) as CompanyInputs | null) };
   return { settings, inputs };
 }
