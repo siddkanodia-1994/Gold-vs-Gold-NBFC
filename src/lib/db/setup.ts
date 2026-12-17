@@ -17,6 +17,8 @@ export async function ensureTables(): Promise<void> {
       share_source varchar(16),
       updated_at timestamptz not null default now()
     )`);
+  // Added after the first release, so existing databases gain them here.
+  await db.execute(sql`alter table daily_price add column if not exists silver double precision, add column if not exists silver_source varchar(16)`);
   await db.execute(sql`
     create table if not exists app_settings (
       key text primary key,
