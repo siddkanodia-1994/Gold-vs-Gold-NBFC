@@ -8,6 +8,9 @@ export const dailyPrice = pgTable("daily_price", {
   /** MCX Gold M spot, ₹ per 10 g. */
   gold: doublePrecision("gold"),
   goldSource: varchar("gold_source", { length: 16 }),
+  /** MCX Silver M spot, ₹ per 1 kg. */
+  silver: doublePrecision("silver"),
+  silverSource: varchar("silver_source", { length: 16 }),
   muthoot: doublePrecision("muthoot"),
   manappuram: doublePrecision("manappuram"),
   shareSource: varchar("share_source", { length: 16 }),

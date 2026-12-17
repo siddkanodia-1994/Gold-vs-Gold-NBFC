@@ -139,11 +139,11 @@
 .aa .pl-row > .pl-scroll:last-child { border-right: 0; }
 .aa .pl-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
-/* Summary: gold and the two share prices in one period table */
-.aa .pl-period.gn-combined { width: 100%; min-width: 900px; flex: none; border-right: 0; }
-.aa .gn-combined .gn-cl-period { width: 16%; }
-.aa .gn-combined .gn-cl-v { width: 10%; }
-.aa .gn-combined .gn-cl-c { width: 8%; }
+/* Summary: gold, silver and the two share prices in one period table */
+.aa .pl-period.gn-combined { width: 100%; min-width: 1100px; flex: none; border-right: 0; }
+.aa .gn-combined .gn-cl-period { width: 14%; }
+.aa .gn-combined .gn-cl-v { width: 8.5%; }
+.aa .gn-combined .gn-cl-c { width: 6.5%; }
 .aa .gn-combined tr.gn-cl-names th {
   background: var(--pl-color-bg-card); color: var(--pl-ledger-cell-strong); font-size: 12px; font-weight: 700;
   padding: 4px 7px; text-align: center; border-bottom: 2px solid var(--pl-color-border);

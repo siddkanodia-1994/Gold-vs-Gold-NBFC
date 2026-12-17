@@ -18,6 +18,7 @@ interface Status {
   sessions: number;
   firstDate: string | null;
   gold: { date: string; price: number } | null;
+  silver: { date: string; price: number } | null;
   muthoot: { date: string; price: number } | null;
   manappuram: { date: string; price: number } | null;
   missingGold: string[];
@@ -27,6 +28,7 @@ interface Status {
 }
 
 interface PreviewRow {
+  metal: "gold" | "silver";
   date: string;
   price: number;
   time: string | null;
@@ -195,7 +197,7 @@ export function AdminPanel() {
         )}
         <div className="gn-stack">
           <StatusCard status={status} error={statusError} onRetry={refresh} />
-          <GoldUpload call={call} busy={busy} run={run} />
+          <SpotUpload call={call} busy={busy} run={run} />
           <AceUpload call={call} busy={busy} run={run} />
           <ManualGold call={call} busy={busy} run={run} />
           <DhanCard status={status} call={call} busy={busy} run={run} />
@@ -234,6 +236,10 @@ function StatusCard({ status, error, onRetry }: { status: Status | null; error: 
             <tr>
               <th>Latest Gold M spot</th>
               <td>{status.gold ? `${inr(status.gold.price)} · ${dayLabel(status.gold.date)}` : "—"}</td>
+            </tr>
+            <tr>
+              <th>Latest Silver M spot</th>
+              <td>{status.silver ? `${inr(status.silver.price)} · ${dayLabel(status.silver.date)}` : "—"}</td>
             </tr>
             <tr>
               <th>Latest Muthoot close</th>
@@ -282,7 +288,7 @@ function StatusCard({ status, error, onRetry }: { status: Status | null; error: 
   );
 }
 
-function GoldUpload({ call, busy, run }: { call: Call; busy: string | null; run: Run }) {
+function SpotUpload({ call, busy, run }: { call: Call; busy: string | null; run: Run }) {
   const [text, setText] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
@@ -308,7 +314,8 @@ function GoldUpload({ call, busy, run }: { call: Call; busy: string | null; run:
   return (
     <section className="pl-panel" aria-label="Upload MCX spot file">
       <div className="pl-band">
-        Upload MCX Gold M spot <span className="pl-band-unit">mcxindia.com → Market Data → Spot Market → GOLDM → download (.xls or .csv)</span>
+        Upload MCX Gold M / Silver M spot{" "}
+        <span className="pl-band-unit">mcxindia.com → Market Data → Spot Market → GOLDM or SILVERM → download (.xls or .csv)</span>
       </div>
       <div className="aa-controls">
         <input type="file" accept=".xls,.xlsx,.csv,.htm,.html,text/csv,text/html" onChange={(e) => onFile(e.target.files?.[0])} />
@@ -319,13 +326,14 @@ function GoldUpload({ call, busy, run }: { call: Call; busy: string | null; run:
             disabled={busy !== null || changes.length === 0}
             onClick={() =>
               run("gold", async () => {
-                const res = await call<{ saved: number }>("/api/admin/gold", { mode: "commit", text });
+                const { saved } = await call<{ saved: { gold: number; silver: number } }>("/api/admin/gold", { mode: "commit", text });
                 setPreview(null);
-                return `Saved ${res.saved} Gold M spot price${res.saved === 1 ? "" : "s"} from ${fileName}.`;
+                const parts = [saved.gold ? `${saved.gold} Gold M` : "", saved.silver ? `${saved.silver} Silver M` : ""].filter(Boolean);
+                return `Saved ${parts.join(" and ")} spot price${saved.gold + saved.silver === 1 ? "" : "s"} from ${fileName}.`;
               })
             }
           >
-            {busy === "gold" ? "Saving…" : changes.length ? `Save ${changes.length} new / changed day${changes.length === 1 ? "" : "s"}` : "Nothing new to save"}
+            {busy === "gold" ? "Saving…" : changes.length ? `Save ${changes.length} new / changed price${changes.length === 1 ? "" : "s"}` : "Nothing new to save"}
           </button>
         )}
       </div>
@@ -336,15 +344,17 @@ function GoldUpload({ call, busy, run }: { call: Call; busy: string | null; run:
             <thead>
               <tr>
                 <th>Date</th>
-                <th>MCX spot (₹/10 g)</th>
+                <th>Metal</th>
+                <th>MCX spot</th>
                 <th>Stored now</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
               {[...preview].reverse().map((r) => (
-                <tr key={r.date}>
+                <tr key={`${r.metal}-${r.date}`}>
                   <th scope="row">{dayLabel(r.date)}</th>
+                  <td>{r.metal === "gold" ? "Gold M · ₹/10 g" : "Silver M · ₹/kg"}</td>
                   <td>{inr(r.price)}</td>
                   <td>{inr(r.stored)}</td>
                   <td>

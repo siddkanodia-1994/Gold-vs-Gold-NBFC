@@ -20,6 +20,7 @@ export async function loadHistory(): Promise<{ rows: RawRow[]; source: "db" | "s
     rows: rows.map((r) => ({
       d: r.date,
       ...(r.gold !== null ? { g: r.gold } : {}),
+      ...(r.silver !== null ? { s: r.silver } : {}),
       ...(r.muthoot !== null ? { mu: r.muthoot } : {}),
       ...(r.manappuram !== null ? { ma: r.manappuram } : {}),
     })),
@@ -38,6 +39,21 @@ export async function upsertGold(rows: { date: string; price: number }[], source
       .onConflictDoUpdate({
         target: dailyPrice.date,
         set: { gold: sql`excluded.gold`, goldSource: sql`excluded.gold_source`, updatedAt: new Date() },
+      });
+  }
+  return rows.length;
+}
+
+/** Upserts silver prices, leaving every other column of existing rows alone. */
+export async function upsertSilver(rows: { date: string; price: number }[], source: string): Promise<number> {
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const chunk = rows.slice(i, i + BATCH);
+    await db
+      .insert(dailyPrice)
+      .values(chunk.map((r) => ({ date: r.date, silver: r.price, silverSource: source })))
+      .onConflictDoUpdate({
+        target: dailyPrice.date,
+        set: { silver: sql`excluded.silver`, silverSource: sql`excluded.silver_source`, updatedAt: new Date() },
       });
   }
   return rows.length;

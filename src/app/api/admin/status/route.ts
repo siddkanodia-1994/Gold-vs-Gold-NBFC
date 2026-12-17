@@ -12,8 +12,9 @@ export async function GET(request: Request) {
   try {
     requireAdminSecret(request);
     const { rows, source } = await loadHistory();
-    const lastOf = (f: "g" | "mu" | "ma") => [...rows].reverse().find((r) => r[f] !== undefined) ?? null;
+    const lastOf = (f: "g" | "s" | "mu" | "ma") => [...rows].reverse().find((r) => r[f] !== undefined) ?? null;
     const gold = lastOf("g");
+    const silver = lastOf("s");
     const aligned = alignRows(rows);
     // Recent share sessions priced on carried-forward gold: the spot days still to upload.
     const since = addDays(istDate(), -45);
@@ -26,6 +27,7 @@ export async function GET(request: Request) {
       sessions: aligned.length,
       firstDate: rows[0]?.d ?? null,
       gold: gold ? { date: gold.d, price: gold.g } : null,
+      silver: silver ? { date: silver.d, price: silver.s } : null,
       muthoot: lastOf("mu") ? { date: lastOf("mu")!.d, price: lastOf("mu")!.mu } : null,
       manappuram: lastOf("ma") ? { date: lastOf("ma")!.d, price: lastOf("ma")!.ma } : null,
       missingGold,

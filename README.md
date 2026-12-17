@@ -5,7 +5,8 @@ Live dashboard of MCX Gold M (₹ per 10 g) against Muthoot Finance (MUTHOOTFIN)
 the AMC Analytics Ratio / Regression tabs.
 
 - **Summary · Gold price** (the default view): MCX Gold M spot as the AMC dashboard's AUM Summary period
-  ledger — FY / quarter / month averages with YoY, QoQ, MoM, last 5/20/45 days, optional weekday tables — plus
+  ledger — FY / quarter / month averages with YoY, QoQ, MoM, last 5/20/45 days, optional weekday tables — beside MCX Silver M
+  spot (₹ per kg, period table only) and both share prices, plus
   a current-quarter panel (latest spot, quarter-to-date average and the projected quarter average if spot holds,
   vs last quarter and the same quarter last year). "Save as default" stores the view, weekday tables and row
   picks (as positions back from the latest period) for everyone.
@@ -38,6 +39,7 @@ The calculations reproduce the workbook to the decimal: `npm test` checks them a
 | Series | Source | When |
 | --- | --- | --- |
 | Gold M spot (₹/10 g) | MCX Spot Market file uploaded on `/admin` (mcxindia.com blocks automated access), or typed in | daily, by hand |
+| Silver M spot (₹/kg) | the same upload box on `/admin`, SILVERM file (history from 01-Jun-09) | daily, by hand |
 | Share closes | DHAN historical API | Vercel Cron 4:05 PM and 7:05 PM IST on weekdays (last 14 days), or **Sync now** on `/admin` |
 | Live share prices | DHAN quote API, cached 30 s | the page polls every minute in market hours |
 | History to 08-Nov-26 | `data/seed-history.json`, exported from the workbook by `scripts/export-excel-seed.py` | once |
@@ -52,8 +54,8 @@ the page flags it until that day's spot is uploaded.
 
 1. **DHAN token** (expires every ~24 h): Dhan Web → Profile → DhanHQ Trading APIs → new token → `/admin` →
    DHAN credentials → Test & save.
-2. **Gold**: mcxindia.com → Market Data → Spot Market → GOLDM → download → `/admin` → Upload MCX Gold M spot →
-   check the preview → Save. The file can cover many days; only new or changed days are written.
+2. **Gold and silver**: mcxindia.com → Market Data → Spot Market → GOLDM (then SILVERM) → download → `/admin` →
+   Upload MCX Gold M / Silver M spot → check the preview → Save. A file can cover many days; only new or changed days are written.
 3. **Multiples** (after each company's quarterly results): export the Ace Equity Query Expression (Consolidated
    MCAP NS, Price BV, PE) → `/admin` → Upload Ace Equity multiples → Save. Until then the dashboard shows an
    amber note once a quarter-end has passed since the last file.

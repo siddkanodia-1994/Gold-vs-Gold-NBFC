@@ -1,10 +1,11 @@
 import { edate } from "../dates";
 import type { CompanyKey } from "../instruments";
 
-/** A stored date: any of gold / Muthoot / Manappuram may be missing. */
+/** A stored date: any of gold / silver / Muthoot / Manappuram may be missing. */
 export interface RawRow {
   d: string;
   g?: number;
+  s?: number;
   mu?: number;
   ma?: number;
 }

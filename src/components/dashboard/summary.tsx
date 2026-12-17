@@ -217,6 +217,7 @@ export function SummarySection({
   view,
   onView,
   goldPoints,
+  silverPoints,
   sharePoints,
   saved,
   onSaved,
@@ -231,6 +232,8 @@ export function SummarySection({
   /** Picks a view for this visit; null goes back to the saved default. */
   onView: (v: SummaryView | null) => void;
   goldPoints: LedgerPoint[];
+  /** MCX Silver M spot, a column in the gold view's period table. */
+  silverPoints: LedgerPoint[];
   /** Each company's NSE closes, for its ledger beside the gold one. */
   sharePoints: Record<CompanyKey, LedgerPoint[]>;
   /** The shared saved default (view, weekday tables, row picks). */
@@ -242,6 +245,7 @@ export function SummarySection({
   const [gridCo, setGridCo] = useState<CompanyKey>("muthoot");
   const sessions = model.span.endIdx - model.span.startIdx + 1;
   const ledger = useMemo(() => buildPeriodLedger(goldPoints), [goldPoints]);
+  const silver = useMemo(() => ({ model: buildPeriodLedger(silverPoints), points: silverPoints }), [silverPoints]);
   const lastRow = model.rows.at(-1);
   const shares: ShareLedger[] = useMemo(
     () =>
@@ -320,6 +324,7 @@ export function SummarySection({
         <GoldPriceSummary
           model={ledger}
           points={goldPoints}
+          silver={silver}
           shares={shares}
           selections={selections}
           onSelect={(key, label) => {

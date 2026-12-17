@@ -18,8 +18,8 @@ import {
 
 // The Period Ledger's tables (period | weekday | quarter-by-weekday), ported
 // from the AMC dashboard's AUM Summary with the same markup and class names,
-// here for MCX Gold M spot and the two share prices: one period table across
-// all three, then each series' weekday tables. The row selections are owned
+// here for MCX Gold M spot, Silver M spot and the two share prices: one period
+// table across all four, then the weekday tables of gold and each share. The row selections are owned
 // by the parent so they survive switching views. A switch in the band hides
 // the weekday tables (hidden by default).
 
@@ -191,11 +191,12 @@ interface LedgerSeries {
 }
 
 /**
- * Gold and the two share prices in one period table: a shared period column,
+ * Gold, silver and the two share prices in one period table: a shared period column,
  * then value | change | change for each series. The row picks drive every
  * series, so each row compares the same window.
  */
 function CombinedLedger({
+  title,
   series,
   selections,
   onSelect,
@@ -203,6 +204,7 @@ function CombinedLedger({
   hideWeekdays,
   onHideWeekdays,
 }: {
+  title: string;
   series: LedgerSeries[];
   selections: LedgerSelections;
   onSelect: (key: LedgerSelectKey, label: string) => void;
@@ -280,9 +282,9 @@ function CombinedLedger({
   );
   const W = LEDGER_WINDOWS;
   return (
-    <section className="pl-panel" aria-label="Gold and share prices by period">
+    <section className="pl-panel" aria-label="Gold, silver and share prices by period">
       <div className="pl-band">
-        Gold M spot · Muthoot · Manappuram <span className="pl-band-unit">{unitLine}</span>
+        {title} <span className="pl-band-unit">{unitLine}</span>
         <label className="pl-band-toggle" title="Latest quarter and month use the latest price (live in market hours) instead of their average">
           <input type="checkbox" checked={liveOn} onChange={(e) => setLiveOn(e.target.checked)} />
           Live prices
@@ -390,13 +392,15 @@ export interface ShareLedger {
 }
 
 /**
- * The Summary's Gold price view: MCX Gold M spot (special sessions removed)
- * and each company's NSE close in one period table, with each series'
- * weekday tables below it when they're switched on.
+ * The Summary's Gold price view: MCX Gold M and Silver M spot (special
+ * sessions removed) and each company's NSE close in one period table, with the
+ * weekday tables of gold and each share below it when they're switched on.
+ * Silver shows once any is stored.
  */
 export function GoldPriceSummary({
   model,
   points,
+  silver,
   shares,
   selections,
   onSelect,
@@ -405,6 +409,7 @@ export function GoldPriceSummary({
 }: {
   model: PeriodLedger;
   points: LedgerPoint[];
+  silver: { model: PeriodLedger; points: LedgerPoint[] };
   shares: ShareLedger[];
   selections: LedgerSelections;
   onSelect: (key: LedgerSelectKey, label: string) => void;
@@ -413,26 +418,30 @@ export function GoldPriceSummary({
 }) {
   const last = points.at(-1);
   if (!last) return <p className="aa-note">No gold prices yet.</p>;
-  const series: LedgerSeries[] = [
-    { name: "MCX Gold M spot", model, valueHeader: "₹ / 10 g", fmt: formatLedgerInr, live: last },
-    ...shares.map((sh) => ({ name: sh.symbol, model: sh.model, valueHeader: "₹ / share", fmt: formatLedgerPrice, live: sh.live ?? sh.points.at(-1) ?? null })),
-  ];
+  const lastSilver = silver.points.at(-1);
+  const gold: LedgerSeries = { name: "MCX Gold M spot", model, valueHeader: "₹ / 10 g", fmt: formatLedgerInr, live: last };
+  const silverSeries: LedgerSeries[] = lastSilver
+    ? [{ name: "MCX Silver M spot", model: silver.model, valueHeader: "₹ / 1 kg", fmt: formatLedgerInr, live: lastSilver }]
+    : [];
+  const shareSeries: LedgerSeries[] = shares.map((sh) => ({ name: sh.symbol, model: sh.model, valueHeader: "₹ / share", fmt: formatLedgerPrice, live: sh.live ?? sh.points.at(-1) ?? null }));
   return (
     <div className="pl-ledger gn-stack">
       <CombinedLedger
-        series={series}
+        title={`Gold M spot · ${lastSilver ? "Silver M spot · " : ""}Muthoot · Manappuram`}
+        series={[gold, ...silverSeries, ...shareSeries]}
         selections={selections}
         onSelect={onSelect}
-        unitLine={`daily average over each period · gold to ${last.date} · shares to ${shares[0]?.points.at(-1)?.date ?? "—"}`}
+        unitLine={`daily average over each period · gold to ${last.date}${lastSilver ? ` · silver to ${lastSilver.date}` : ""} · shares to ${shares[0]?.points.at(-1)?.date ?? "—"}`}
         hideWeekdays={hideWeekdays}
         onHideWeekdays={onHideWeekdays}
       />
-      {!hideWeekdays && series.map((s) => <WeekdayTables key={s.name} series={s} selections={selections} onSelect={onSelect} />)}
+      {!hideWeekdays && [gold, ...shareSeries].map((s) => <WeekdayTables key={s.name} series={s} selections={selections} onSelect={onSelect} />)}
       <p className="aa-note">
-        Every figure is the average daily price over the window (sum of daily values ÷ trading days), Indian FY (April–March): Gold M spot for gold, the NSE close for
-        Muthoot and Manappuram. Weekend sessions and Diwali Muhurat days are left out. Each row&apos;s period applies to all three. With Live prices on, the latest
+        Every figure is the average daily price over the window (sum of daily values ÷ trading days), Indian FY (April–March): Gold M spot for gold, Silver M
+        spot for silver, the NSE close for Muthoot and Manappuram. Weekend sessions and Diwali Muhurat days are left out. Each row&apos;s period applies to every
+        column; MCX has no silver price on some days gold has one (mostly Mar–Apr 2016, Mar–Jun 2020 and Apr–May 2021), so silver&apos;s averages there cover fewer days. With Live prices on, the latest
         quarter and month show the latest price (live DHAN quote in market hours, else the last close) instead of their average, and their changes are worked from it.
-        Gold is updated from the MCX Spot Market file uploaded on /admin; share closes sync from DHAN.
+        Gold and silver are updated from the MCX Spot Market file uploaded on /admin; share closes sync from DHAN.
       </p>
     </div>
   );

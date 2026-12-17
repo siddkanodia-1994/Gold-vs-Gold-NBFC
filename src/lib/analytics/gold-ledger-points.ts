@@ -36,6 +36,11 @@ export function goldLedgerPoints(rows: RawRow[], from: string | null = null): Le
   return rows.flatMap((r) => (r.g !== undefined && r.g > 0 && kept(r.d, from) ? [{ date: r.d, value: r.g }] : []));
 }
 
+/** Stored rows → one ledger point per MCX silver day from `from` on, the same special sessions removed. */
+export function silverLedgerPoints(rows: RawRow[], from: string | null = null): LedgerPoint[] {
+  return rows.flatMap((r) => (r.s !== undefined && r.s > 0 && kept(r.d, from) ? [{ date: r.d, value: r.s }] : []));
+}
+
 /** Stored rows → one ledger point per NSE close for a company from `from` on, the same special sessions removed. */
 export function shareLedgerPoints(rows: RawRow[], company: CompanyKey, from: string | null = null): LedgerPoint[] {
   const field = company === "muthoot" ? "mu" : "ma";
