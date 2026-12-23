@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { fromOffset, toOffset, type SummaryDefaults } from "@/lib/summary-defaults";
 import {
   LEDGER_WEEKDAYS,
@@ -15,6 +15,8 @@ import {
   type LedgerWindow,
   type PeriodLedger,
 } from "@/lib/analytics/period-ledger";
+import { fyNumber, nextQuarterLabel, projectFyAverage, yearAgoQuarterLabel } from "@/lib/analytics/projection";
+import { dayLabel } from "./format";
 
 // The Period Ledger's tables (period | weekday | quarter-by-weekday), ported
 // from the AMC dashboard's AUM Summary with the same markup and class names,
@@ -186,8 +188,10 @@ interface LedgerSeries {
   model: PeriodLedger;
   valueHeader: string;
   fmt: (v: number | null) => string;
-  /** Latest price, for the Live switch. */
+  /** Latest price, for the Live and Project switches. */
   live: { date: string; value: number } | null;
+  /** The last day counted in the model's averages. */
+  lastDate: string | null;
 }
 
 /**
@@ -213,6 +217,7 @@ function CombinedLedger({
   onHideWeekdays: (v: boolean) => void;
 }) {
   const [liveOn, setLiveOn] = useState(false);
+  const [projectNext, setProjectNext] = useState(false);
   const lead = series[0].model;
   const lists: Record<LedgerPeriodKind, string[]> = { fy: lead.fys, q: lead.quarters, m: lead.months };
   const periodOf = (s: LedgerSeries, kind: LedgerPeriodKind, label: string): LedgerWindow => {
@@ -235,6 +240,83 @@ function CombinedLedger({
       ])}
     </tr>
   );
+  // Project next quarter, as on the AMC dashboard: each series' latest price
+  // taken as the next quarter's average (a "vs Proj." column compares it with
+  // every quarter shown), and held for each trading day left in the current FY.
+  const projLabel = nextQuarterLabel(lead.quarters.at(-1));
+  const showProj = projectNext && projLabel !== null;
+  const projOf = (s: LedgerSeries) => s.live?.value ?? null;
+  const curFyLabel = lead.fys.at(-1) ?? null;
+  const curFy = fyNumber(curFyLabel);
+  const fyProjRow = () => {
+    if (!showProj || curFy === null) return null;
+    return (
+      <tr className="pl-cur pl-proj">
+        <td>FY {curFy} (proj.)</td>
+        {series.map((s) => {
+          const p = projectFyAverage(s.model.period("fy", curFyLabel), projOf(s), s.lastDate, curFy);
+          const title = p ? `FY ${curFy} so far (${p.observedDays} days) plus the latest price for the ${p.remainingDays} trading days left to 31 Mar ${curFy}` : undefined;
+          return (
+            <Fragment key={s.name}>
+              <td className="gn-cl-val" title={title}>
+                <span className="pl-num">{s.fmt(p?.value ?? null)}</span>
+              </td>
+              <td className="pl-c-chg">
+                <Badge change={ledgerChange(p?.value ?? null, s.model.period("fy", `FY ${curFy - 1}`).value)} />
+              </td>
+              <td />
+            </Fragment>
+          );
+        })}
+      </tr>
+    );
+  };
+  const qProjRow = () =>
+    showProj ? (
+      <tr className="pl-cur pl-proj" title={`Projection: the latest price held as the ${projLabel} average`}>
+        <td>{projLabel} (proj.)</td>
+        {series.map((s) => (
+          <Fragment key={s.name}>
+            <td className="gn-cl-val">
+              <span className="pl-num">{s.fmt(projOf(s))}</span>
+            </td>
+            <td />
+            <td />
+          </Fragment>
+        ))}
+      </tr>
+    ) : null;
+  // The projected quarter's year-ago quarter joins in time order, so "vs Proj." carries its YoY too.
+  const quarterRows = () => {
+    const rows = selRows("q");
+    const labels = selections.q;
+    const ya = showProj ? yearAgoQuarterLabel(projLabel) : null;
+    if (!ya || !lead.quarters.includes(ya) || labels.includes(ya)) return rows;
+    const at = labels.findIndex((l) => lead.quarters.indexOf(l) < lead.quarters.indexOf(ya));
+    const row = (
+      <tr key="q-proj-ya">
+        <td>{ya}</td>
+        {series.map((s) => {
+          const w = periodOf(s, "q", ya);
+          return (
+            <Fragment key={s.name}>
+              <td className="gn-cl-val">
+                <Num w={w} fmt={s.fmt} />
+              </td>
+              <td className="pl-c-chg">
+                <Badge change={ledgerChange(periodOf(s, "q", labels[0]).value, w.value)} />
+              </td>
+              <td className="pl-c-chg">
+                <Badge change={ledgerChange(projOf(s), w.value)} />
+              </td>
+            </Fragment>
+          );
+        })}
+      </tr>
+    );
+    rows.splice(at < 1 ? rows.length : at, 0, row);
+    return rows;
+  };
   const selRows = (kind: LedgerPeriodKind) =>
     selections[kind].map((label, r) => (
       <tr key={`${kind}-${r}`} className={r === 0 ? "pl-cur" : undefined}>
@@ -256,7 +338,10 @@ function CombinedLedger({
             <td key={`${s.name}-c`} className="pl-c-chg">
               {r === 0 ? null : <Badge change={ledgerChange(w0.value, w.value)} />}
             </td>,
-            <td key={`${s.name}-c2`} />,
+            // Not on the current quarter's year-ago row: that one is there for its QoQ % only.
+            <td key={`${s.name}-c2`} className="pl-c-chg">
+              {kind === "q" && showProj && label !== yearAgoQuarterLabel(selections.q[0]) ? <Badge change={ledgerChange(projOf(s), w.value)} /> : null}
+            </td>,
           ];
         })}
       </tr>
@@ -283,7 +368,7 @@ function CombinedLedger({
   const W = LEDGER_WINDOWS;
   return (
     <section className="pl-panel" aria-label="Gold, silver and share prices by period">
-      <div className="pl-band">
+      <div className="pl-band gn-band-wrap">
         {title} <span className="pl-band-unit">{unitLine}</span>
         <label className="pl-band-toggle" title="Latest quarter and month use the latest price (live in market hours) instead of their average">
           <input type="checkbox" checked={liveOn} onChange={(e) => setLiveOn(e.target.checked)} />
@@ -292,6 +377,10 @@ function CombinedLedger({
         <label className="pl-band-toggle gn-band-toggle--next">
           <input type="checkbox" checked={hideWeekdays} onChange={(e) => onHideWeekdays(e.target.checked)} />
           Hide weekday tables
+        </label>
+        <label className="pl-band-toggle gn-band-toggle--next" title="Add the next quarter, assuming the latest price is its average">
+          <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
+          Project {projLabel ?? "next quarter"}
         </label>
       </div>
       <div className="pl-scroll">
@@ -312,11 +401,13 @@ function CombinedLedger({
           </thead>
           <tbody className="pl-sec">
             {header("Financial Year", "YoY %")}
+            {fyProjRow()}
             {selRows("fy")}
           </tbody>
           <tbody className="pl-sec">
-            {header("Quarter>>", "QoQ %")}
-            {selRows("q")}
+            {header("Quarter>>", "QoQ %", showProj ? "vs Proj." : "", showProj ? `${projLabel} projected (latest price) vs each quarter` : undefined)}
+            {qProjRow()}
+            {quarterRows()}
           </tbody>
           <tbody className="pl-sec">
             {header("Month>>", "MoM %")}
@@ -419,11 +510,12 @@ export function GoldPriceSummary({
   const last = points.at(-1);
   if (!last) return <p className="aa-note">No gold prices yet.</p>;
   const lastSilver = silver.points.at(-1);
-  const gold: LedgerSeries = { name: "MCX Gold M spot", model, valueHeader: "₹ / 10 g", fmt: formatLedgerInr, live: last };
+  const lastShare = shares[0]?.points.at(-1);
+  const gold: LedgerSeries = { name: "MCX Gold M spot", model, valueHeader: "₹ / 10 g", fmt: formatLedgerInr, live: last, lastDate: last.date };
   const silverSeries: LedgerSeries[] = lastSilver
-    ? [{ name: "MCX Silver M spot", model: silver.model, valueHeader: "₹ / 1 kg", fmt: formatLedgerInr, live: lastSilver }]
+    ? [{ name: "MCX Silver M spot", model: silver.model, valueHeader: "₹ / 1 kg", fmt: formatLedgerInr, live: lastSilver, lastDate: lastSilver.date }]
     : [];
-  const shareSeries: LedgerSeries[] = shares.map((sh) => ({ name: sh.symbol, model: sh.model, valueHeader: "₹ / share", fmt: formatLedgerPrice, live: sh.live ?? sh.points.at(-1) ?? null }));
+  const shareSeries: LedgerSeries[] = shares.map((sh) => ({ name: sh.symbol, model: sh.model, valueHeader: "₹ / share", fmt: formatLedgerPrice, live: sh.live ?? sh.points.at(-1) ?? null, lastDate: sh.points.at(-1)?.date ?? null }));
   return (
     <div className="pl-ledger gn-stack">
       <CombinedLedger
@@ -431,7 +523,7 @@ export function GoldPriceSummary({
         series={[gold, ...silverSeries, ...shareSeries]}
         selections={selections}
         onSelect={onSelect}
-        unitLine={`daily average over each period · gold to ${last.date}${lastSilver ? ` · silver to ${lastSilver.date}` : ""} · shares to ${shares[0]?.points.at(-1)?.date ?? "—"}`}
+        unitLine={`daily avg · gold to ${dayLabel(last.date, false)}${lastSilver ? ` · silver to ${dayLabel(lastSilver.date, false)}` : ""} · shares to ${lastShare ? dayLabel(lastShare.date, false) : "—"}`}
         hideWeekdays={hideWeekdays}
         onHideWeekdays={onHideWeekdays}
       />
@@ -440,7 +532,8 @@ export function GoldPriceSummary({
         Every figure is the average daily price over the window (sum of daily values ÷ trading days), Indian FY (April–March): Gold M spot for gold, Silver M
         spot for silver, the NSE close for Muthoot and Manappuram. Weekend sessions and Diwali Muhurat days are left out. Each row&apos;s period applies to every
         column; MCX has no silver price on some days gold has one (mostly Mar–Apr 2016, Mar–Jun 2020 and Apr–May 2021), so silver&apos;s averages there cover fewer days. With Live prices on, the latest
-        quarter and month show the latest price (live DHAN quote in market hours, else the last close) instead of their average, and their changes are worked from it.
+        quarter and month show the latest price (live DHAN quote in market hours, else the last close) instead of their average, and their changes are worked from it. Project
+        adds the next quarter at the latest price (for shares, the live price in market hours), and the financial year with that price held for every NSE trading day left to 31 March.
         Gold and silver are updated from the MCX Spot Market file uploaded on /admin; share closes sync from DHAN.
       </p>
     </div>
