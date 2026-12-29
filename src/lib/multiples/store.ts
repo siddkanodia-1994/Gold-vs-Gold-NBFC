@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db, hasDatabase } from "../db/client";
 import { multipleDaily } from "../db/schema";
-import { COMPANIES, type CompanyKey } from "../instruments";
+import { companyOf, COMPANIES, type CompanyKey } from "../instruments";
 import { loadHistory } from "../prices";
 import { computeAnchor, derivePoints, firstQuarterEndBetween, type Close } from "./derive";
 import type { Anchor, MultiplePoint, MultipleRow } from "./types";
@@ -28,7 +28,7 @@ async function upsert(rows: MultipleRow[], source: "ace" | "derived"): Promise<v
 
 async function closesOf(company: CompanyKey): Promise<Close[]> {
   const { rows } = await loadHistory();
-  const f = company === "muthoot" ? "mu" : "ma";
+  const f = companyOf(company).field;
   return rows.flatMap((r) => (r[f] !== undefined ? [{ date: r.d, price: r[f]! }] : []));
 }
 

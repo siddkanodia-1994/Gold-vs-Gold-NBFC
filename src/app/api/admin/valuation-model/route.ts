@@ -1,5 +1,5 @@
 import { adminError, requireAdminSecret } from "@/lib/admin-guard";
-import { COMPANIES } from "@/lib/instruments";
+import { COMPANIES, type CompanyKey } from "@/lib/instruments";
 import { validSettings } from "@/lib/valuation/model";
 import { isInputField, saveEstimate, saveInput, saveSettings } from "@/lib/valuation/store";
 import { isIncomeField, isTargetFy } from "@/lib/valuation/target-year";
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const v = body.value;
     if (v !== null && !(typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e9)) return Response.json({ error: "Not a number" }, { status: 400 });
     if (v !== null && v < 0) return Response.json({ error: "Must not be negative" }, { status: 400 });
-    const company = body.company as (typeof COMPANIES)[number]["key"];
+    const company = body.company as CompanyKey;
     if (body.fiscalYear !== undefined) {
       if (!isTargetFy(body.fiscalYear)) return Response.json({ error: "Unknown fiscal year" }, { status: 400 });
       if (!isIncomeField(body.field)) return Response.json({ error: "Only net worth, PAT and revenue are kept per year" }, { status: 400 });

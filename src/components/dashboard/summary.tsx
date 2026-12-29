@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { AVG_DAYS_GRID, computeOptimiser, LOOKBACK_GRID, type OptimiserResult } from "@/lib/analytics/optimiser";
+import type { RatioResult } from "@/lib/analytics/ratio";
+import type { RegressionResult } from "@/lib/analytics/regression";
 import { COMPANIES, type CompanyKey } from "@/lib/instruments";
 import { zText } from "./common";
 import { GoldPriceSummary, offsetsFromSelections, selectionsFromOffsets, withSelection, type ShareLedger } from "./gold-ledger";
@@ -40,32 +42,36 @@ function Takeaways({ model, opt, lookbackMonths }: { model: Model; opt: Optimise
       );
     }
   }
-  const [mu, ma] = [model.reg.muthoot, model.reg.manappuram];
-  if (mu && ma) {
+  // Companies without prices in the window (IIFL before its history is loaded) are left out of each line.
+  const regs = COMPANIES.flatMap((c) => (model.reg[c.key] ? [{ c, g: model.reg[c.key]! }] : []));
+  if (regs.length) {
     items.push(
-      `Regression: Muthoot fitted ${num(mu.current.fitted)} vs actual ${num(mu.current.y)} — ${mu.signal} (z ${zText(mu.residualZ, 1)}, R² ${r3(mu.fit.r2)}); Manappuram fitted ${num(ma.current.fitted)} vs ${num(ma.current.y)} — ${ma.signal} (z ${zText(ma.residualZ, 1)}, R² ${r3(ma.fit.r2)}).`
+      `Regression: ${regs
+        .map(
+          ({ c, g }, i) =>
+            `${c.short} fitted ${num(g.current.fitted)} vs ${i === 0 ? "actual " : ""}${num(g.current.y)} — ${g.signal} (z ${zText(g.residualZ, 1)}, R² ${r3(g.fit.r2)})`
+        )
+        .join("; ")}.`
     );
   }
-  const bm = opt.bestAvgDays.muthoot;
-  const ba = opt.bestAvgDays.manappuram;
-  if (bm && ba && mu && ma) {
+  const avgs = regs.flatMap(({ c, g }) => (opt.bestAvgDays[c.key] ? [{ c, g, best: opt.bestAvgDays[c.key]! }] : []));
+  if (avgs.length) {
     items.push(
-      `Optimum gold avg days (current ${model.periodLabel} window): Muthoot ${bm.value}D (R² ${r3(bm.r2)}), Manappuram ${ba.value}D (R² ${r3(ba.r2)}) vs current ${model.avgDays}D setting (R² ${r3(mu.fit.r2)} / ${r3(ma.fit.r2)}).`
+      `Optimum gold avg days (current ${model.periodLabel} window): ${avgs.map(({ c, best }) => `${c.short} ${best.value}D (R² ${r3(best.r2)})`).join(", ")} vs current ${model.avgDays}D setting (R² ${avgs.map(({ g }) => r3(g.fit.r2)).join(" / ")}).`
     );
     const sessions = model.span.endIdx - model.span.startIdx + 1;
     items.push(
       sessions < 500
         ? "Caution: window under ~2 years — R² is low/unstable and swings with avg days; rely on the 36M+ columns in the grids."
-        : Math.max(bm.value, ba.value) <= 5
+        : Math.max(...avgs.map(({ best }) => best.value)) <= 5
           ? "In this window, short averages (≈ spot gold) explain share prices best; heavier smoothing lowers R² (esp. Muthoot)."
           : "In this window, smoothed gold explains share prices better than spot."
     );
   }
-  const lm = opt.bestLookback.muthoot;
-  const la = opt.bestLookback.manappuram;
-  if (lm && la) {
+  const looks = COMPANIES.flatMap((c) => (opt.bestLookback[c.key] ? [`${c.short} ${opt.bestLookback[c.key]!.value}M (R² ${r3(opt.bestLookback[c.key]!.r2)})`] : []));
+  if (looks.length) {
     const cur = lookbackMonths === null ? "" : ` vs current ${lookbackMonths}M`;
-    items.push(`Optimum lookback @ ${model.avgDays}D avg: Muthoot ${lm.value}M (R² ${r3(lm.r2)}), Manappuram ${la.value}M (R² ${r3(la.r2)})${cur}.`);
+    items.push(`Optimum lookback @ ${model.avgDays}D avg: ${looks.join(", ")}${cur}.`);
   }
   return (
     <ul className="gn-takeaways">
@@ -76,46 +82,47 @@ function Takeaways({ model, opt, lookbackMonths }: { model: Model; opt: Optimise
   );
 }
 
-type Row = [label: string, a: string, b: string];
-
 // The regression table's first six rows mirror the ratio table's, so the two
 // bold upside rows sit side by side; the fit details follow underneath.
 function SnapshotTable({ model }: { model: Model }) {
-  const [mu, ma] = [model.ratio.muthoot, model.ratio.manappuram];
-  const [gm, ga] = [model.reg.muthoot, model.reg.manappuram];
   const gl = goldLabel(model.avgDays);
-  const row = ([label, a, b]: Row, bold = false) => (
+  const row = (label: string, cell: (c: CompanyKey) => string, bold = false) => (
     <tr key={label} style={bold ? { fontWeight: 700 } : undefined}>
       <th scope="row" style={bold ? { fontWeight: 700 } : undefined}>
         {label}
       </th>
-      <td>{a}</td>
-      <td>{b}</td>
+      {COMPANIES.map((c) => (
+        <td key={c.key}>{cell(c.key)}</td>
+      ))}
     </tr>
   );
+  // A company with too few prices in the window shows "—".
+  const ratio = (f: (r: RatioResult) => string) => (c: CompanyKey) => (model.ratio[c] ? f(model.ratio[c]!) : "—");
+  const reg = (f: (g: RegressionResult) => string) => (c: CompanyKey) => (model.reg[c] ? f(model.reg[c]!) : "—");
   const head = (title: string) => (
     <thead>
       <tr>
         <th>{title}</th>
-        <th>Muthoot</th>
-        <th>Manappuram</th>
+        {COMPANIES.map((c) => (
+          <th key={c.key}>{c.short}</th>
+        ))}
       </tr>
     </thead>
   );
-  if (!mu || !ma || !gm || !ga) return null;
-  const goldRow: Row = [`Latest ${gl}`, inr(mu.current.avgGold), inr(ma.current.avgGold)];
+  if (COMPANIES.every((c) => !model.ratio[c.key] || !model.reg[c.key])) return null;
+  const goldRow = row(`Latest ${gl}`, ratio((r) => inr(r.current.avgGold)));
   return (
     <div className="gn-2col">
       <div className="gn-scroll">
         <table className="gn-grid-t">
           {head(`Ratio analysis (price ÷ ${gl})`)}
           <tbody>
-            {row(["Latest share price", inr(mu.current.price, 2), inr(ma.current.price, 2)])}
-            {row(goldRow)}
-            {row(["Current ratio", mu.current.ratio.toFixed(6), ma.current.ratio.toFixed(6)])}
-            {row(["Current z-score (SDs from mean)", zText(mu.z), zText(ma.z)])}
-            {row(["Price at mean ratio (fair value)", inr(mu.fairValue), inr(ma.fairValue, 2)])}
-            {row(["Upside / (downside) to mean-ratio price", pct(mu.upsideToFair), pct(ma.upsideToFair)], true)}
+            {row("Latest share price", ratio((r) => inr(r.current.price, 2)))}
+            {goldRow}
+            {row("Current ratio", ratio((r) => r.current.ratio.toFixed(6)))}
+            {row("Current z-score (SDs from mean)", ratio((r) => zText(r.z)))}
+            {row("Price at mean ratio (fair value)", (c) => ratio((r) => inr(r.fairValue, c === "muthoot" ? 0 : 2))(c))}
+            {row("Upside / (downside) to mean-ratio price", ratio((r) => pct(r.upsideToFair)), true)}
           </tbody>
         </table>
       </div>
@@ -123,17 +130,17 @@ function SnapshotTable({ model }: { model: Model }) {
         <table className="gn-grid-t">
           {head(`Regression (price = a + b × ${gl})`)}
           <tbody>
-            {row(["Actual price (latest)", inr(gm.current.y, 2), inr(ga.current.y, 2)])}
-            {row(goldRow)}
-            {row(["R²", r3(gm.fit.r2), r3(ga.fit.r2)])}
-            {row(["Residual z (residual ÷ std error)", zText(gm.residualZ), zText(ga.residualZ)])}
-            {row(["Fitted price (fair value)", inr(gm.current.fitted, 2), inr(ga.current.fitted, 2)])}
-            {row(["Upside / (downside) to fitted price", pct(gm.current.retToFit), pct(ga.current.retToFit)], true)}
-            {row(["Slope (b)", gm.fit.slope.toFixed(6), ga.fit.slope.toFixed(6)])}
-            {row(["Intercept (a)", num(gm.fit.intercept, 2), num(ga.fit.intercept, 2)])}
-            {row(["Correlation", r3(gm.fit.r), r3(ga.fit.r)])}
-            {row(["Residual (actual − fitted)", inr(gm.residual, 2), inr(ga.residual, 2)])}
-            {row(["Std error of regression", inr(gm.fit.steyx, 2), inr(ga.fit.steyx, 2)])}
+            {row("Actual price (latest)", reg((g) => inr(g.current.y, 2)))}
+            {goldRow}
+            {row("R²", reg((g) => r3(g.fit.r2)))}
+            {row("Residual z (residual ÷ std error)", reg((g) => zText(g.residualZ)))}
+            {row("Fitted price (fair value)", reg((g) => inr(g.current.fitted, 2)))}
+            {row("Upside / (downside) to fitted price", reg((g) => pct(g.current.retToFit)), true)}
+            {row("Slope (b)", reg((g) => g.fit.slope.toFixed(6)))}
+            {row("Intercept (a)", reg((g) => num(g.fit.intercept, 2)))}
+            {row("Correlation", reg((g) => r3(g.fit.r)))}
+            {row("Residual (actual − fitted)", reg((g) => inr(g.residual, 2)))}
+            {row("Std error of regression", reg((g) => inr(g.fit.steyx, 2)))}
           </tbody>
         </table>
       </div>
@@ -253,7 +260,7 @@ export function SummarySection({
         symbol: c.symbol,
         model: buildPeriodLedger(sharePoints[c.key]),
         points: sharePoints[c.key],
-        live: lastRow?.live ? { date: lastRow.date, value: lastRow[c.key] } : null,
+        live: lastRow?.live && lastRow[c.key] !== null ? { date: lastRow.date, value: lastRow[c.key]! } : null,
       })),
     [sharePoints, lastRow]
   );

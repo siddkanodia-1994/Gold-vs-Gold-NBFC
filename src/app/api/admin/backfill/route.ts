@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     for (const x of body.rows as Record<string, unknown>[]) {
       if (typeof x?.d !== "string" || !ISO.test(x.d)) return Response.json({ error: `Bad date: ${JSON.stringify(x?.d)}` }, { status: 400 });
       const row: RawRow = { d: x.d };
-      for (const f of ["g", "mu", "ma"] as const) {
+      for (const f of ["g", "mu", "ma", "ii"] as const) {
         if (x[f] === undefined) continue;
         if (!positive(x[f])) return Response.json({ error: `Bad ${f} on ${x.d}` }, { status: 400 });
         row[f] = x[f] as number;

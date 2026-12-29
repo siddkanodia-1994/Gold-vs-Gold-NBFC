@@ -1,15 +1,15 @@
 # Gold vs Gold NBFC
 
-Live dashboard of MCX Gold M (₹ per 10 g) against Muthoot Finance (MUTHOOTFIN) and Manappuram Finance
-(MANAPPURAM): the ratio and regression analysis of `20261029 Gold Vs Gold NBFC Regression.xlsx`, laid out like
+Live dashboard of MCX Gold M (₹ per 10 g) against Muthoot Finance (MUTHOOTFIN), Manappuram Finance
+(MANAPPURAM) and IIFL Finance (IIFL): the ratio and regression analysis of `20261029 Gold Vs Gold NBFC Regression.xlsx`, laid out like
 the AMC Analytics Ratio / Regression tabs.
 
 - **Summary · Gold price** (the default view): MCX Gold M spot as the AMC dashboard's AUM Summary period
   ledger — FY / quarter / month averages with YoY, QoQ, MoM, last 5/20/45 days, optional weekday tables — beside MCX Silver M
-  spot (₹ per kg, period table only) and both share prices. "Project Q4 FY 2027" (off on every visit) adds the next
+  spot (₹ per kg, period table only) and the share prices. "Project Q4 FY 2027" (off on every visit) adds the next
   quarter at the latest price, a "vs Proj." column and the projected FY average. "Save as default" stores the view, weekday tables and row
   picks (as positions back from the latest period) for everyone.
-- **Summary · Ratio & regression**: auto-written takeaways, ratio and regression snapshot for both companies, R² by gold avg days,
+- **Summary · Ratio & regression**: auto-written takeaways, ratio and regression snapshot for each company, R² by gold avg days,
   optimum lookback, and the avg-days × lookback R² grid (click a cell to apply it).
 - **Ratio**: share price ÷ N-day avg gold, with mean and ±1/±2 SD over the window, z-score, percentile and the
   price at each band.
@@ -31,7 +31,7 @@ The toolbar sets the period (6M–5Y, All, Custom dates) and the gold average (1
 the URL so it can be shared. The default is 3Y with 1-day (spot) gold.
 
 The calculations reproduce the workbook to the decimal: `npm test` checks them against its cached values
-(2Y window, 1D gold, latest row 08-Nov-26).
+(2Y window, 1D gold, latest row 08-Nov-26). The workbook covers Muthoot and Manappuram only; IIFL uses the same formulas.
 
 ## Data
 
@@ -46,6 +46,9 @@ The calculations reproduce the workbook to the decimal: `npm test` checks them a
 | PE, P/BV, Mcap/Sales | Ace Equity "Query Expression" export uploaded on `/admin` (stored in Neon, never committed — licensed data) | after each quarter's results |
 | Multiples after the last Ace day | TTM EPS, BV/share and sales/share backed out of the last 5 Ace days (median, same quarter), held, and divided into each DHAN close; stored daily by the cron, replaced by the next Ace file | daily |
 
+A session needs both the Muthoot and Manappuram closes. IIFL was added later: a session without its close is left out
+of IIFL's figures only. Its multiples come from the same Ace file, matched on the company name "IIFL Finance".
+
 A session with no gold of its own uses the latest earlier gold (as the workbook does for weekend sessions);
 the page flags it until that day's spot is uploaded.
 
@@ -58,6 +61,14 @@ the page flags it until that day's spot is uploaded.
 3. **Multiples** (after each company's quarterly results): export the Ace Equity Query Expression (Consolidated
    MCAP NS, Price BV, PE) → `/admin` → Upload Ace Equity multiples → Save. Until then the dashboard shows an
    amber note once a quarter-end has passed since the last file.
+
+## Adding IIFL Finance to an existing database
+
+1. Before deploying, run in Neon: `alter table daily_price add column if not exists iifl double precision;` (the page can't
+   load its history without it).
+2. Set IIFL's DHAN security ID in `src/lib/instruments.ts`. While it is `null`, no IIFL price is asked for.
+3. `/admin` → Sync share closes → **Load IIFL history**: fills only days with no IIFL close, from 1 Nov 2021 or the From date.
+   (**Sync now** re-writes every company's closes from its From date.)
 
 ## Setup
 

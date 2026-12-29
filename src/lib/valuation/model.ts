@@ -132,7 +132,7 @@ export interface ValuationSettings {
   periodFrom: string | null;
   historyGoldDays: number;
   todayGold: number;
-  /** The typed gold price (₹/10 g) when todayGold is CUSTOM_GOLD; gold is the same for both companies. */
+  /** The typed gold price (₹/10 g) when todayGold is CUSTOM_GOLD; gold is the same for every company. */
   customGold: number | null;
   /** The default SD levels, and a company's own where it has one. */
   sdLevels: SdLevels;
@@ -370,7 +370,7 @@ export function computeTargetPrices(
   let ratioScenario = empty;
   const r = span ? computeRatio(rows, avg, span, company) : null;
   if (r && span) {
-    ratio = { n: r.points.length, mean: r.mean, sd: r.sd, from: span.start };
+    ratio = { n: r.points.length, mean: r.mean, sd: r.sd, from: r.points[0].date };
     if (gold !== null) ratioScenario = atLevels(k, (kk) => (r.mean + kk * r.sd) * gold);
   }
 
@@ -387,7 +387,7 @@ export function computeTargetPrices(
       r2: g.fit.r2,
       slope: g.fit.slope,
       intercept: g.fit.intercept,
-      from: span.start,
+      from: g.points[0].date,
       target,
       sd,
       autoSd: g.ratioSd,

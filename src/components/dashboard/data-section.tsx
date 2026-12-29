@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { COMPANIES } from "@/lib/instruments";
 import { dayLabel, inr } from "./format";
 import { goldLabel, type Model } from "./model";
 
@@ -13,11 +14,13 @@ export function DataSection({ model }: { model: Model }) {
   for (let i = span.endIdx; i >= span.startIdx; i--) idx.push(i);
   const shown = showAll ? idx : idx.slice(0, 60);
 
+  const ratio = (price: number | null, i: number, dp: number) => (price === null ? null : (price / avgGold[i]).toFixed(dp));
+
   function download() {
-    const head = ["Date", "Gold M spot", "Gold date", gl, "Muthoot", "Manappuram", "Muthoot ratio", "Manappuram ratio"];
+    const head = ["Date", "Gold M spot", "Gold date", gl, ...COMPANIES.map((c) => c.short), ...COMPANIES.map((c) => `${c.short} ratio`)];
     const lines = [...idx].reverse().map((i) => {
       const r = rows[i];
-      return [r.date, r.gold, r.goldDate, avgGold[i].toFixed(2), r.muthoot, r.manappuram, (r.muthoot / avgGold[i]).toFixed(8), (r.manappuram / avgGold[i]).toFixed(8)].join(",");
+      return [r.date, r.gold, r.goldDate, avgGold[i].toFixed(2), ...COMPANIES.map((c) => r[c.key] ?? ""), ...COMPANIES.map((c) => ratio(r[c.key], i, 8) ?? "")].join(",");
     });
     const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
@@ -51,10 +54,12 @@ export function DataSection({ model }: { model: Model }) {
                 <th>Date</th>
                 <th>Gold M spot</th>
                 <th>{gl}</th>
-                <th>Muthoot</th>
-                <th>Manappuram</th>
-                <th>Muthoot ÷ gold</th>
-                <th>Manappuram ÷ gold</th>
+                {COMPANIES.map((c) => (
+                  <th key={c.key}>{c.short}</th>
+                ))}
+                {COMPANIES.map((c) => (
+                  <th key={c.key}>{c.short} ÷ gold</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -71,10 +76,12 @@ export function DataSection({ model }: { model: Model }) {
                       {r.goldDate !== r.date ? "*" : ""}
                     </td>
                     <td>{inr(avgGold[i])}</td>
-                    <td>{inr(r.muthoot, 2)}</td>
-                    <td>{inr(r.manappuram, 2)}</td>
-                    <td>{(r.muthoot / avgGold[i]).toFixed(6)}</td>
-                    <td>{(r.manappuram / avgGold[i]).toFixed(6)}</td>
+                    {COMPANIES.map((c) => (
+                      <td key={c.key}>{inr(r[c.key], 2)}</td>
+                    ))}
+                    {COMPANIES.map((c) => (
+                      <td key={c.key}>{ratio(r[c.key], i, 6) ?? "—"}</td>
+                    ))}
                   </tr>
                 );
               })}

@@ -729,7 +729,7 @@ export function ValuationSection({
                 value={sdScope}
                 options={[
                   { key: "company", label: coShort },
-                  { key: "all", label: "Both (default)" },
+                  { key: "all", label: "All (default)" },
                 ]}
                 onChange={setSdScope}
                 label="SD levels apply to"
@@ -802,7 +802,7 @@ export function ValuationSection({
             </SetRow>
             <SetRow
               label="Today's gold"
-              note="The Ratio multiplies its mean ratio by this gold; Best fit model reads its line at it, the regression target (Model SD uses the line's own latest value). Custom takes a gold price you type (₹/10 g), the same for both companies."
+              note="The Ratio multiplies its mean ratio by this gold; Best fit model reads its line at it, the regression target (Model SD uses the line's own latest value). Custom takes a gold price you type (₹/10 g), the same for every company."
             >
               <div className="vm-inline">
                 <select className="vm-sel" aria-label="Today's gold" value={settings.todayGold} onChange={(e) => pickTodayGold(Number(e.target.value))}>
@@ -869,7 +869,7 @@ export function ValuationSection({
                   <button type="button" className="aa-btn" disabled={saving || !dirty} onClick={saveDefaults}>
                     {saving ? "Saving…" : "Save as default"}
                   </button>
-                  <small>{dirty ? "Every setting here is shared, for both companies and everyone" : "On the saved settings"}</small>
+                  <small>{dirty ? "Every setting here is shared, for every company and everyone" : "On the saved settings"}</small>
                 </>
               ) : (
                 <small>Changes here are for this view only; unlock to save them as the default.</small>

@@ -192,14 +192,14 @@ export function Dashboard() {
   const multiples = useSWR<{ companies: MultiplesData | null }>("/api/multiples", fetchJson, { revalidateOnFocus: false, refreshInterval: 15 * 60_000 });
 
   const aligned = useMemo(() => (history.data ? alignRows(history.data.rows) : null), [history.data]);
-  // The first session with both share closes: the Summary ledgers start here too, whatever older gold is stored.
+  // The first session with both the Muthoot and Manappuram closes: the Summary ledgers start here too, whatever older gold is stored.
   const commonStart = aligned?.[0]?.date ?? null;
   const rows = useMemo(() => {
     if (!history.data || !aligned) return null;
     const q = live.data?.quotes;
     const mu = q?.muthoot;
     const ma = q?.manappuram;
-    const point = mu && ma && mu.date === ma.date ? { date: mu.date, muthoot: mu.price, manappuram: ma.price } : null;
+    const point = mu && ma && mu.date === ma.date ? { date: mu.date, muthoot: mu.price, manappuram: ma.price, iifl: q?.iifl?.date === mu.date ? q.iifl.price : null } : null;
     return withLivePoint(aligned, history.data.rows, point);
   }, [history.data, aligned, live.data]);
 
@@ -225,6 +225,7 @@ export function Dashboard() {
     () => ({
       muthoot: shareLedgerPoints(history.data?.rows ?? [], "muthoot", commonStart),
       manappuram: shareLedgerPoints(history.data?.rows ?? [], "manappuram", commonStart),
+      iifl: shareLedgerPoints(history.data?.rows ?? [], "iifl", commonStart),
     }),
     [history.data, commonStart]
   );
@@ -242,8 +243,7 @@ export function Dashboard() {
   const priceOnBy = useMemo(() => {
     const out = {} as Record<CompanyKey, (date: string) => number | null>;
     for (const c of COMPANIES) {
-      const f = c.key === "muthoot" ? "mu" : "ma";
-      const m = new Map((history.data?.rows ?? []).flatMap((r) => (r[f] !== undefined ? [[r.d, r[f]!] as const] : [])));
+      const m = new Map((history.data?.rows ?? []).flatMap((r) => (r[c.field] !== undefined ? [[r.d, r[c.field]!] as const] : [])));
       const lv = liveBy[c.key];
       out[c.key] = (date) => (lv && lv.date === date ? lv.price : (m.get(date) ?? null));
     }
@@ -319,7 +319,7 @@ export function Dashboard() {
           {COMPANIES.map((c) => {
             const q = live.data?.quotes[c.key];
             const isToday = q && today && q.date === today;
-            const price = q?.price ?? (lastRow ? lastRow[c.key] : undefined);
+            const price = q?.price ?? lastRow?.[c.key];
             return (
               <span className="aa-chip" key={c.key}>
                 <span className="aa-chip-key">{c.symbol}</span>
@@ -346,7 +346,8 @@ export function Dashboard() {
                     {COMPANIES.map((c) => {
                       const last = rows.at(-1)!;
                       const prev = rows.at(-2);
-                      const chg = prev ? last[c.key] / prev[c.key] - 1 : null;
+                      const [px, prevPx] = [last[c.key], prev?.[c.key]];
+                      const chg = px && prevPx ? px / prevPx - 1 : null;
                       return (
                         <button
                           key={c.key}
@@ -358,7 +359,7 @@ export function Dashboard() {
                         >
                           {c.short}
                           <span className="pl-tab-px">
-                            {inr(last[c.key], 2)}
+                            {inr(px, 2)}
                             <span className={`pl-tab-chg pl-tab-chg--${toneOf(chg)}`}>{pct(chg)}</span>
                           </span>
                         </button>

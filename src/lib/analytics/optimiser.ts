@@ -43,7 +43,9 @@ function r2Over(rows: AlignedRow[], avg: number[], startIdx: number, endIdx: num
   const ys: number[] = [];
   const xs: number[] = [];
   for (let i = startIdx; i <= endIdx; i++) {
-    ys.push(priceOf(rows[i], company));
+    const price = priceOf(rows[i], company);
+    if (price === null) continue;
+    ys.push(price);
     xs.push(avg[i]);
   }
   return rsq(ys, xs);

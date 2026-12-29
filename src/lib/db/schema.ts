@@ -1,6 +1,6 @@
 import { date, doublePrecision, pgTable, primaryKey, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
-// One row per calendar date. Gold and the two share closes arrive from
+// One row per calendar date. Gold and the share closes arrive from
 // different places (MCX spot upload vs DHAN) on different days, so each
 // column is nullable and each writer only touches its own columns.
 export const dailyPrice = pgTable("daily_price", {
@@ -13,6 +13,7 @@ export const dailyPrice = pgTable("daily_price", {
   silverSource: varchar("silver_source", { length: 16 }),
   muthoot: doublePrecision("muthoot"),
   manappuram: doublePrecision("manappuram"),
+  iifl: doublePrecision("iifl"),
   shareSource: varchar("share_source", { length: 16 }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

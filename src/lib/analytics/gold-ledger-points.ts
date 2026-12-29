@@ -1,5 +1,5 @@
 import type { LedgerPoint } from "./period-ledger";
-import type { CompanyKey } from "../instruments";
+import { companyOf, type CompanyKey } from "../instruments";
 import type { RawRow } from "./series";
 
 // One-off sessions kept out of the gold ledger's averages, day counts and
@@ -25,7 +25,7 @@ function isWeekend(iso: string): boolean {
   return d === 0 || d === 6;
 }
 
-// Every view starts on the first session with both share closes (as the ratio and regression do),
+// Every view starts on the first session with both the Muthoot and Manappuram closes (as the ratio and regression do),
 // so stored gold or one company's closes from before then never reach the ledgers.
 function kept(d: string, from: string | null): boolean {
   return (from === null || d >= from) && !isWeekend(d) && !GOLD_LEDGER_SPECIAL_SESSIONS.has(d);
@@ -43,7 +43,7 @@ export function silverLedgerPoints(rows: RawRow[], from: string | null = null): 
 
 /** Stored rows → one ledger point per NSE close for a company from `from` on, the same special sessions removed. */
 export function shareLedgerPoints(rows: RawRow[], company: CompanyKey, from: string | null = null): LedgerPoint[] {
-  const field = company === "muthoot" ? "mu" : "ma";
+  const field = companyOf(company).field;
   return rows.flatMap((r) => {
     const v = r[field];
     return v !== undefined && v > 0 && kept(r.d, from) ? [{ date: r.d, value: v }] : [];

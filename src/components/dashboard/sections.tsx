@@ -2,18 +2,14 @@
 
 import { ratioLevel } from "@/lib/analytics/ratio";
 import { modelRatioLevel, retLevel } from "@/lib/analytics/regression";
-import { COMPANIES, type CompanyKey } from "@/lib/instruments";
+import { companyOf, type CompanyKey } from "@/lib/instruments";
 import { ActualVsModelChart, ModelRatioChart, RatioChart, ReturnToFitChart, ScatterFitChart } from "./charts";
 import { AsideCard, FitStatGrid, GapText, LadderPanel, SD_LEVELS, zText } from "./common";
 import { dayLabel, inr, num, pct } from "./format";
 import { goldLabel, type Model } from "./model";
 
-function companyOf(key: CompanyKey) {
-  return COMPANIES.find((c) => c.key === key)!;
-}
-
-function priceNote(model: Model): string {
-  return model.isLive ? "live price" : "last close";
+function priceNote(model: Model, company: CompanyKey): string {
+  return model.isLive && model.rows[model.span.endIdx][company] !== null ? "live price" : "last close";
 }
 
 function NotEnough() {
@@ -45,7 +41,7 @@ export function RatioSection({ model, company }: { model: Model; company: Compan
           Price = {r.mean.toFixed(dp)} × {gl} = {r.mean.toFixed(dp)} × {inr(r.current.avgGold)} = {inr(r.fairValue, 2)}
         </div>
         <div className="gn-foot">
-          n {r.points.length} sessions · mean of {co.symbol} ÷ {gl} from {dayLabel(r.points[0].date)} to {dayLabel(r.current.date)} · {co.symbol} {priceNote(model)}
+          n {r.points.length} sessions · mean of {co.symbol} ÷ {gl} from {dayLabel(r.points[0].date)} to {dayLabel(r.current.date)} · {co.symbol} {priceNote(model, company)}
           {model.rows[model.span.endIdx].goldDate !== model.rows[model.span.endIdx].date && (
             <> · gold carried from {dayLabel(model.rows[model.span.endIdx].goldDate)}</>
           )}
@@ -63,7 +59,7 @@ export function RatioSection({ model, company }: { model: Model; company: Compan
 
       <LadderPanel
         title="Ratio Analysis"
-        unit={`${co.symbol} ÷ ${gl} · ₹ per share · vs ${priceNote(model)} ${inr(r.current.price, 2)}`}
+        unit={`${co.symbol} ÷ ${gl} · ₹ per share · vs ${priceNote(model, company)} ${inr(r.current.price, 2)}`}
         levelHeader="Ratio"
         rows={SD_LEVELS.map((k) => {
           const l = ratioLevel(r, k);
@@ -110,7 +106,7 @@ export function RegressionSection({ model, company }: { model: Model; company: C
         </div>
         <div className="gn-foot">
           n {g.fit.n} sessions · fitted {dayLabel(g.points[0].date)} to {dayLabel(g.current.date)} · R² {g.fit.r2.toFixed(3)} · std error {inr(g.fit.steyx, 2)} ·{" "}
-          {co.symbol} {priceNote(model)}
+          {co.symbol} {priceNote(model, company)}
         </div>
       </AsideCard>
 
@@ -154,7 +150,7 @@ export function RegressionSection({ model, company }: { model: Model; company: C
 
       <LadderPanel
         title="Model Ratio Analysis"
-        unit={`close ÷ model · ₹ per share · today's model value ${inr(g.current.fitted, 2)} · vs ${priceNote(model)} ${inr(g.current.y, 2)}`}
+        unit={`close ÷ model · ₹ per share · today's model value ${inr(g.current.fitted, 2)} · vs ${priceNote(model, company)} ${inr(g.current.y, 2)}`}
         levelHeader="Ratio"
         rows={SD_LEVELS.map((k) => {
           const l = modelRatioLevel(g, k);
@@ -179,7 +175,7 @@ export function RegressionSection({ model, company }: { model: Model; company: C
 
       <LadderPanel
         title="Return-to-fit Analysis"
-        unit={`fitted ÷ price − 1 · ₹ per share · today's model value ${inr(g.current.fitted, 2)} · vs ${priceNote(model)} ${inr(g.current.y, 2)}`}
+        unit={`fitted ÷ price − 1 · ₹ per share · today's model value ${inr(g.current.fitted, 2)} · vs ${priceNote(model, company)} ${inr(g.current.y, 2)}`}
         levelHeader="Return to fit"
         rows={SD_LEVELS.map((k) => {
           const l = retLevel(g, k);

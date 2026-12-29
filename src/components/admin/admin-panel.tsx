@@ -21,6 +21,7 @@ interface Status {
   silver: { date: string; price: number } | null;
   muthoot: { date: string; price: number } | null;
   manappuram: { date: string; price: number } | null;
+  iifl: { date: string; price: number } | null;
   missingGold: string[];
   /** When this status was fetched (ms), the "now" for the token's time left. */
   fetchedAt: number;
@@ -250,9 +251,13 @@ function StatusCard({ status, error, onRetry }: { status: Status | null; error: 
               <td>{status.manappuram ? `${inr(status.manappuram.price, 2)} · ${dayLabel(status.manappuram.date)}` : "—"}</td>
             </tr>
             <tr>
+              <th>Latest IIFL Finance close</th>
+              <td>{status.iifl ? `${inr(status.iifl.price, 2)} · ${dayLabel(status.iifl.date)}` : "—"}</td>
+            </tr>
+            <tr>
               <th>History</th>
               <td>
-                {status.rows} dates · {status.sessions} sessions with both shares · from {status.firstDate ?? "—"}
+                {status.rows} dates · {status.sessions} sessions with Muthoot and Manappuram · from {status.firstDate ?? "—"}
               </td>
             </tr>
             <tr>
@@ -544,6 +549,9 @@ function DhanCard({ status, call, busy, run }: { status: Status | null; call: Ca
   );
 }
 
+// Where the workbook history of the other two starts.
+const IIFL_HISTORY_FROM = "2021-11-01";
+
 function SyncCard({ call, busy, run }: { call: Call; busy: string | null; run: Run }) {
   const [from, setFrom] = useState("");
   return (
@@ -568,6 +576,20 @@ function SyncCard({ call, busy, run }: { call: Call; busy: string | null; run: R
           }
         >
           {busy === "sync" ? "Syncing…" : "Sync now"}
+        </button>
+        <button
+          type="button"
+          className="aa-btn aa-btn--ghost"
+          disabled={busy !== null}
+          title={`IIFL Finance closes from ${dayLabel(from || IIFL_HISTORY_FROM)}, only into days that have none`}
+          onClick={() =>
+            run("iifl", async () => {
+              const res = await call<{ days: number; filled: number; from: string }>("/api/admin/sync-shares", { company: "iifl", from: from || IIFL_HISTORY_FROM });
+              return `IIFL Finance: ${res.filled} empty days filled from DHAN's ${res.days} sessions since ${dayLabel(res.from)}. No stored price was changed.`;
+            })
+          }
+        >
+          {busy === "iifl" ? "Loading…" : "Load IIFL history"}
         </button>
       </div>
     </section>
