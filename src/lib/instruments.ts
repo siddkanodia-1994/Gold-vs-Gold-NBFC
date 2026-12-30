@@ -15,7 +15,7 @@ export type CompanyKey = Company["key"];
 export const COMPANIES: readonly Company[] = [
   { key: "muthoot", name: "Muthoot Finance", short: "Muthoot", symbol: "MUTHOOTFIN", field: "mu", securityId: "23650" },
   { key: "manappuram", name: "Manappuram Finance", short: "Manappuram", symbol: "MANAPPURAM", field: "ma", securityId: "19061" },
-  { key: "iifl", name: "IIFL Finance", short: "IIFL", symbol: "IIFL", field: "ii", securityId: null },
+  { key: "iifl", name: "IIFL Finance", short: "IIFL", symbol: "IIFL", field: "ii", securityId: "11809" },
 ];
 
 export function companyOf(key: CompanyKey): Company {

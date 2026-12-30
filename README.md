@@ -66,7 +66,8 @@ the page flags it until that day's spot is uploaded.
 
 1. Before deploying, run in Neon: `alter table daily_price add column if not exists iifl double precision;` (the page can't
    load its history without it).
-2. Set IIFL's DHAN security ID in `src/lib/instruments.ts`. While it is `null`, no IIFL price is asked for.
+2. After deploying, check that IIFL's live price on the page matches NSE, which proves the DHAN security ID in
+   `src/lib/instruments.ts`, before loading its history.
 3. `/admin` → Sync share closes → **Load IIFL history**: fills only days with no IIFL close, from 1 Nov 2021 or the From date.
    (**Sync now** re-writes every company's closes from its From date.)
 
