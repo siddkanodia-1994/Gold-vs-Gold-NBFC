@@ -42,17 +42,21 @@ export function signalOf(residualZ: number): string {
 
 /** Price = a + b × N-day avg gold, fitted on the window. */
 export function computeRegression(rows: AlignedRow[], avgGold: number[], span: WindowSpan, company: CompanyKey): RegressionResult | null {
+  const dates: string[] = [];
   const xs: number[] = [];
   const ys: number[] = [];
   for (let i = span.startIdx; i <= span.endIdx; i++) {
+    const price = priceOf(rows[i], company);
+    if (price === null) continue;
+    dates.push(rows[i].date);
     xs.push(avgGold[i]);
-    ys.push(priceOf(rows[i], company));
+    ys.push(price);
   }
   const fit = linearFit(ys, xs);
   if (!fit) return null;
   const points = xs.map((x, j) => {
     const fitted = fit.intercept + fit.slope * x;
-    return { date: rows[span.startIdx + j].date, x, y: ys[j], fitted, retToFit: fitted / ys[j] - 1, ratio: ys[j] / fitted };
+    return { date: dates[j], x, y: ys[j], fitted, retToFit: fitted / ys[j] - 1, ratio: ys[j] / fitted };
   });
   const current = points[points.length - 1];
   const residual = current.y - current.fitted;

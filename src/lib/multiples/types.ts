@@ -13,6 +13,9 @@ export const METRIC_LABELS: Record<Metric, { short: string; long: string; perSha
 /** Ace Equity Accord Codes (public identifiers) → this app's company keys. */
 export const ACCORD_CODES: Record<string, CompanyKey> = { "221790": "muthoot", "131213": "manappuram" };
 
+/** Companies found by Ace's Company Name instead, as their Accord Code isn't known here. */
+export const ACE_NAMES: Record<string, CompanyKey> = { "iifl finance": "iifl" };
+
 export interface MultipleRow {
   company: CompanyKey;
   date: string;

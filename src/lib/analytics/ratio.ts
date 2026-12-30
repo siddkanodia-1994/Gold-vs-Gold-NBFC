@@ -43,6 +43,7 @@ export function computeRatio(rows: AlignedRow[], avgGold: number[], span: Window
   const points: RatioPoint[] = [];
   for (let i = span.startIdx; i <= span.endIdx; i++) {
     const price = priceOf(rows[i], company);
+    if (price === null) continue;
     points.push({ date: rows[i].date, price, avgGold: avgGold[i], ratio: price / avgGold[i] });
   }
   if (points.length < 3) return null;

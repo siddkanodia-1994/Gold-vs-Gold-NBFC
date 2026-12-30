@@ -15,12 +15,13 @@ import {
   type LedgerWindow,
   type PeriodLedger,
 } from "@/lib/analytics/period-ledger";
+import { COMPANIES } from "@/lib/instruments";
 import { fyNumber, nextQuarterLabel, projectFyAverage, yearAgoQuarterLabel } from "@/lib/analytics/projection";
 import { dayLabel } from "./format";
 
 // The Period Ledger's tables (period | weekday | quarter-by-weekday), ported
 // from the AMC dashboard's AUM Summary with the same markup and class names,
-// here for MCX Gold M spot, Silver M spot and the two share prices: one period
+// here for MCX Gold M spot, Silver M spot and the share prices: one period
 // table across all four, then the weekday tables of gold and each share. The row selections are owned
 // by the parent so they survive switching views. A switch in the band hides
 // the weekday tables (hidden by default).
@@ -195,7 +196,7 @@ interface LedgerSeries {
 }
 
 /**
- * Gold, silver and the two share prices in one period table: a shared period column,
+ * Gold, silver and the share prices in one period table: a shared period column,
  * then value | change | change for each series. The row picks drive every
  * series, so each row compares the same window.
  */
@@ -519,7 +520,7 @@ export function GoldPriceSummary({
   return (
     <div className="pl-ledger gn-stack">
       <CombinedLedger
-        title={`Gold M spot · ${lastSilver ? "Silver M spot · " : ""}Muthoot · Manappuram`}
+        title={`Gold M spot · ${lastSilver ? "Silver M spot · " : ""}${COMPANIES.map((c) => c.short).join(" · ")}`}
         series={[gold, ...silverSeries, ...shareSeries]}
         selections={selections}
         onSelect={onSelect}
@@ -530,7 +531,7 @@ export function GoldPriceSummary({
       {!hideWeekdays && [gold, ...shareSeries].map((s) => <WeekdayTables key={s.name} series={s} selections={selections} onSelect={onSelect} />)}
       <p className="aa-note">
         Every figure is the average daily price over the window (sum of daily values ÷ trading days), Indian FY (April–March): Gold M spot for gold, Silver M
-        spot for silver, the NSE close for Muthoot and Manappuram. Weekend sessions and Diwali Muhurat days are left out. Each row&apos;s period applies to every
+        spot for silver, the NSE close for Muthoot, Manappuram and IIFL. Weekend sessions and Diwali Muhurat days are left out. Each row&apos;s period applies to every
         column; MCX has no silver price on some days gold has one (mostly Mar–Apr 2016, Mar–Jun 2020 and Apr–May 2021), so silver&apos;s averages there cover fewer days. With Live prices on, the latest
         quarter and month show the latest price (live DHAN quote in market hours, else the last close) instead of their average, and their changes are worked from it. Project
         adds the next quarter at the latest price (for shares, the live price in market hours), and the financial year with that price held for every NSE trading day left to 31 March.

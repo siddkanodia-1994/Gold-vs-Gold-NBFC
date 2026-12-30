@@ -7,7 +7,7 @@ const plexCondensed = IBM_Plex_Sans_Condensed({ variable: "--font-ibm-plex-conde
 
 export const metadata: Metadata = {
   title: "Gold vs Gold NBFC",
-  description: "MCX Gold M vs Muthoot Finance and Manappuram Finance — ratio and regression analysis",
+  description: "MCX Gold M vs Muthoot Finance, Manappuram Finance and IIFL Finance — ratio and regression analysis",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -13,17 +13,21 @@ describe("parseAceRows", () => {
     ["Accord Code", "Company Name", "NDP_Date", "NDP_Consolidated MCAP NS", "NDP_Consolidated Price BV", "NDP_Consolidated PE"],
     [221790, "Muthoot Finance Ltd.", 46327, 4, 3, 15],
     [131213, "Manappuram Finance Ltd.", "2026-11-13", 2.5, 1.5, null],
+    [777777, "IIFL Finance Ltd.", "2026-11-13", 2, 1.2, 9],
+    [888888, "IIFL Capital Services Ltd.", "2026-11-13", 5, 5, 5],
     [999999, "Someone Else", 46327, 1, 1, 1],
     [],
     ["Source:Ace Equity Nxt..."],
   ];
-  it("maps Accord Codes, Excel serial dates and blanks", () => {
+  it("maps Accord Codes (IIFL Finance by its name), Excel serial dates and blanks", () => {
     const { rows, errors } = parseAceRows(sheet);
     expect(rows).toEqual([
+      { company: "iifl", date: "2026-11-13", pe: 9, pbv: 1.2, mcapSales: 2 },
       { company: "manappuram", date: "2026-11-13", pe: null, pbv: 1.5, mcapSales: 2.5 },
       { company: "muthoot", date: "2026-11-01", pe: 15, pbv: 3, mcapSales: 4 },
     ]);
-    expect(errors).toHaveLength(1);
+    expect(errors).toHaveLength(2);
+    expect(validateAceRows(rows).error).toBeNull();
   });
   it("rejects a file without the expected columns", () => {
     expect(parseAceRows([["Accord Code", "NDP_Date"]]).errors[0]).toMatch(/Missing column/);

@@ -268,7 +268,7 @@ export function MultiplesSection({
   );
 }
 
-/** The Summary's third snapshot table: current multiple, z-score and upside to the mean, both companies. */
+/** The Summary's third snapshot table: current multiple, z-score and upside to the mean, each company. */
 export function MultiplesSnapshot({
   data,
   period,
@@ -300,8 +300,9 @@ export function MultiplesSnapshot({
         <thead>
           <tr>
             <th>Valuation multiples (TTM, consolidated · {periodKey} window)</th>
-            <th>Muthoot</th>
-            <th>Manappuram</th>
+            {COMPANIES.map((c) => (
+              <th key={c.key}>{c.short}</th>
+            ))}
           </tr>
         </thead>
         <tbody>

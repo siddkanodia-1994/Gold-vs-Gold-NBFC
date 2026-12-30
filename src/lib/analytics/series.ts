@@ -1,16 +1,20 @@
 import { edate } from "../dates";
 import type { CompanyKey } from "../instruments";
 
-/** A stored date: any of gold / silver / Muthoot / Manappuram may be missing. */
+/** A stored date: any of gold / silver / Muthoot / Manappuram / IIFL may be missing. */
 export interface RawRow {
   d: string;
   g?: number;
   s?: number;
   mu?: number;
   ma?: number;
+  ii?: number;
 }
 
-/** A session with both share closes and the gold that applies to it. */
+/**
+ * A session with both the Muthoot and Manappuram closes and the gold that applies to it. IIFL was added later, so
+ * its close may be missing (null): that day is then left out of IIFL's figures only.
+ */
 export interface AlignedRow {
   date: string;
   gold: number;
@@ -18,12 +22,13 @@ export interface AlignedRow {
   goldDate: string;
   muthoot: number;
   manappuram: number;
+  iifl: number | null;
   /** True for the intraday point built from live prices. */
   live?: boolean;
 }
 
 /**
- * One row per date that has both share closes, oldest first. Gold is that
+ * One row per date that has both the Muthoot and Manappuram closes, oldest first. Gold is that
  * day's MCX spot, or the latest earlier one (the workbook carries gold
  * forward the same way for weekend sessions; it also covers a day whose
  * spot file hasn't been uploaded yet).
@@ -39,7 +44,7 @@ export function alignRows(raw: RawRow[]): AlignedRow[] {
       goldDate = r.d;
     }
     if (gold === null || !(r.mu! > 0) || !(r.ma! > 0)) continue;
-    out.push({ date: r.d, gold, goldDate, muthoot: r.mu!, manappuram: r.ma! });
+    out.push({ date: r.d, gold, goldDate, muthoot: r.mu!, manappuram: r.ma!, iifl: r.ii! > 0 ? r.ii! : null });
   }
   return out;
 }
@@ -48,6 +53,7 @@ export interface LivePoint {
   date: string;
   muthoot: number;
   manappuram: number;
+  iifl: number | null;
 }
 
 /** Adds (or replaces) today's row with live prices, on the latest gold. */
@@ -62,6 +68,7 @@ export function withLivePoint(rows: AlignedRow[], raw: RawRow[], live: LivePoint
     goldDate: goldRow?.d ?? last.goldDate,
     muthoot: live.muthoot,
     manappuram: live.manappuram,
+    iifl: live.iifl,
     live: true,
   };
   return live.date === last.date ? [...rows.slice(0, -1), row] : [...rows, row];
@@ -111,6 +118,7 @@ export function windowOf(rows: AlignedRow[], period: Period): WindowSpan | null 
   return { startIdx, endIdx, start: rows[startIdx].date, end: rows[endIdx].date };
 }
 
-export function priceOf(row: AlignedRow, company: CompanyKey): number {
-  return company === "muthoot" ? row.muthoot : row.manappuram;
+/** The company's close that session; null when it has none (IIFL only). */
+export function priceOf(row: AlignedRow, company: CompanyKey): number | null {
+  return row[company];
 }

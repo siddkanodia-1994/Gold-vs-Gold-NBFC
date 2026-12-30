@@ -1,4 +1,5 @@
-import { ACCORD_CODES, type MultipleRow } from "./types";
+import { COMPANIES } from "../instruments";
+import { ACCORD_CODES, ACE_NAMES, type MultipleRow } from "./types";
 
 // Parses the Ace Equity "Query Expression" export (title row, header row
 // Accord Code | Company Name | NDP_Date | NDP_Consolidated MCAP NS |
@@ -48,15 +49,19 @@ export function parseAceRows(sheetRows: unknown[][]): ParsedAceFile {
   const missing = Object.entries(col).filter(([, i]) => i < 0).map(([k]) => HEADERS[k as keyof typeof HEADERS]);
   if (missing.length) return { rows: [], errors: [`Missing column(s): ${missing.join(", ")}.`] };
 
+  // Optional: only needed for a company known by name.
+  const nameCol = header.indexOf("company name");
+  const byName = (v: unknown) => (typeof v === "string" ? ACE_NAMES[v.trim().toLowerCase().replace(/\s+(ltd\.?|limited)$/, "")] : undefined);
+
   const rows: MultipleRow[] = [];
   const seen = new Set<string>();
   for (let i = headerIdx + 1; i < sheetRows.length; i++) {
     const r = sheetRows[i] ?? [];
     const code = r[col.code];
     if (!(typeof code === "number" || (typeof code === "string" && /^\d+$/.test(code.trim())))) continue;
-    const company = ACCORD_CODES[String(code).trim()];
+    const company = ACCORD_CODES[String(code).trim()] ?? (nameCol >= 0 ? byName(r[nameCol]) : undefined);
     if (!company) {
-      err(`Row ${i + 1}: Accord Code ${code} is not Muthoot (221790) or Manappuram (131213) — skipped.`);
+      err(`Row ${i + 1}: Accord Code ${code} is not Muthoot (221790), Manappuram (131213) or IIFL Finance — skipped.`);
       continue;
     }
     const date = toIsoDate(r[col.date]);
@@ -89,7 +94,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function validateAceRows(input: unknown): { rows: MultipleRow[]; error: string | null } {
   if (!Array.isArray(input) || input.length === 0) return { rows: [], error: "No rows to upload." };
   if (input.length > 20_000) return { rows: [], error: "Too many rows." };
-  const companies = new Set(Object.values(ACCORD_CODES));
+  const companies = new Set(COMPANIES.map((c) => c.key));
   const rows: MultipleRow[] = [];
   const seen = new Set<string>();
   for (const o of input as Record<string, unknown>[]) {

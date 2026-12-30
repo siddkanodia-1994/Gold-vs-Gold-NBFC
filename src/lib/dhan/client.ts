@@ -63,14 +63,14 @@ function tradeDateOf(text: string | undefined): string | null {
   return null;
 }
 
-/** Full quotes (LTP, previous close, last trade time) for both stocks in one request. */
+/** Full quotes (LTP, previous close, last trade time) for every stock in one request. */
 export async function fetchQuotes(credentials?: DhanCredentials): Promise<Quote[]> {
   const c = credentials ?? (await getDhanCredentials());
   assertNotExpired(c);
   const res = await fetch(QUOTE_URL, {
     method: "POST",
     headers: headers(c),
-    body: JSON.stringify({ NSE_EQ: COMPANIES.map((x) => Number(x.securityId)) }),
+    body: JSON.stringify({ NSE_EQ: COMPANIES.flatMap((x) => (x.securityId ? [Number(x.securityId)] : [])) }),
     cache: "no-store",
   });
   if (res.status === 401 || res.status === 403) throw rejection(await res.text().catch(() => ""));
@@ -79,6 +79,7 @@ export async function fetchQuotes(credentials?: DhanCredentials): Promise<Quote[
   if (json.status !== "success") throw new Error(`DHAN quote request returned status "${json.status}"`);
   const quotes: Quote[] = [];
   for (const co of COMPANIES) {
+    if (!co.securityId) continue;
     const e = json.data?.NSE_EQ?.[co.securityId];
     if (!e || typeof e.last_price !== "number" || !(e.last_price > 0)) continue;
     quotes.push({

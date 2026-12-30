@@ -8,6 +8,9 @@ import { alignRows, rollingAverage, windowOf, type RawRow } from "./series";
 import { mean, percentRankInc, stdevS } from "./stats";
 import { COMPANIES } from "../instruments";
 
+// The workbook only covers these two; IIFL was added to the dashboard later.
+const WORKBOOK = COMPANIES.filter((c) => c.key !== "iifl");
+
 // The workbook as saved: 2-year lookback, 1-day gold average, latest row 08-Nov-26.
 // excel-expected.json holds its cached values (Summary + Regression Charts sheets).
 const rows = alignRows((seed as { rows: RawRow[] }).rows);
@@ -26,7 +29,7 @@ describe("against the Excel workbook (2Y, 1D)", () => {
     expect(span.endIdx - span.startIdx + 1).toBe(495);
   });
 
-  COMPANIES.forEach((c, i) => {
+  WORKBOOK.forEach((c, i) => {
     it(`${c.short}: ratio stats`, () => {
       const r = computeRatio(rows, avg, span, c.key)!;
       close(r.current.ratio, expected.ratio[i] as number, 12);
@@ -56,7 +59,7 @@ describe("against the Excel workbook (2Y, 1D)", () => {
 
   it("R² grids, by avg days and the optimum", () => {
     const o = computeOptimiser(rows, span, 1);
-    COMPANIES.forEach((c, i) => o.byAvgDays[c.key].forEach((v, j) => close(v!, (expected.byAvg[i] as number[])[j], 10)));
+    WORKBOOK.forEach((c, i) => o.byAvgDays[c.key].forEach((v, j) => close(v!, (expected.byAvg[i] as number[])[j], 10)));
     o.grid.muthoot.forEach((row, i) => row.forEach((v, j) => close(v!, expected.gridMu[i][j], 10)));
     expect(o.bestAvgDays.manappuram?.value).toBe(120);
     expect(o.bestLookback.muthoot?.value).toBe(60);
@@ -74,7 +77,7 @@ describe("percentRankInc", () => {
 });
 
 describe("close ÷ model (Regression)", () => {
-  COMPANIES.forEach((c) => {
+  WORKBOOK.forEach((c) => {
     it(`${c.short}: is close ÷ fitted each session, with STDEV.S bands and an equal ₹ step per SD`, () => {
       const g = computeRegression(rows, avg, span, c.key)!;
       const ratios = g.points.map((p) => p.y / p.fitted);
