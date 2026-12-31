@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeBands, niceYAxis } from "./bands";
 import { computeAnchor, derivePoints, firstQuarterEndBetween, withLivePoint } from "./derive";
-import { parseAceRows, validateAceRows } from "./parse-ace";
+import { parseAceRows, parseMultiplesSheet, validateAceRows } from "./parse-ace";
 import type { MultiplePoint } from "./types";
 
 // Synthetic numbers only: the real Ace Equity values are licensed and never committed.
@@ -35,6 +35,49 @@ describe("parseAceRows", () => {
   it("server validation refuses junk", () => {
     expect(validateAceRows([{ company: "muthoot", date: "2026-11-13", pe: "x" }]).error).toMatch(/Bad pe/);
     expect(validateAceRows([{ company: "hdfc", date: "2026-11-13" }]).error).toMatch(/Unknown company/);
+  });
+});
+
+describe("per-company sheet", () => {
+  const header = ["Date", "Close (Unit Curr)", "TTM PE(x)", "Cons TTM PE(x)", "P/BV(x)", "Cons P/BV(x)", "MCAP/Sales(x)", "Cons MCAP/Sales(x)", "1 Yr", "Date", "Cons TTM PE(x)", "Average"];
+  const sheet = (name: string, head: unknown[] = header): unknown[][] => [
+    ["EQNXTV", null, null, null, null, null, null, null, "← Back to Contents"],
+    [null, null, null, null, null, null, null, null, "PE bands — Cons TTM PE(x)"],
+    ["Share Price", null, name, null, "INR Crores"],
+    head,
+    [46328, 100, 99, 8, 98, 1.5, 97, 2, 0.5, 46328, 8, 9],
+    [46327, 100, 99, 0, 98, 1.4, 97, 1.9, 0.5, 46327, 8, 9],
+    [44197, 100, 99, 7, 98, 1.3, 97, 1.8, 0.5, 44197, 7, 9],
+    [44196, 100, 99, 6, 98, 1.2, 97, 1.7, 0.5, 44196, 6, 9],
+    [null, null, null, null, null, null, null, null, 0.5, 46328, 8, 9],
+  ];
+
+  it("reads the consolidated columns, oldest first, from 1 Jan 2021, with 0 as blank", () => {
+    const { rows, errors } = parseMultiplesSheet(sheet("IIFL Finance Ltd."));
+    expect(errors).toEqual([]);
+    expect(rows).toEqual([
+      { company: "iifl", date: "2021-01-01", pe: 7, pbv: 1.3, mcapSales: 1.8 },
+      { company: "iifl", date: "2026-11-01", pe: null, pbv: 1.4, mcapSales: 1.9 },
+      { company: "iifl", date: "2026-11-02", pe: 8, pbv: 1.5, mcapSales: 2 },
+    ]);
+    expect(validateAceRows(rows).error).toBeNull();
+  });
+  it("takes the company from the name above the header", () => {
+    expect(parseMultiplesSheet(sheet("Muthoot Finance Ltd.")).rows[0].company).toBe("muthoot");
+    expect(parseMultiplesSheet(sheet("Manappuram Finance Limited")).rows[0].company).toBe("manappuram");
+    const other = parseMultiplesSheet(sheet("IIFL Capital Services Ltd."));
+    expect(other.rows).toEqual([]);
+    expect(other.errors[0]).toMatch(/No known company name/);
+  });
+  it("never falls back to the band table or the standalone columns", () => {
+    const { rows, errors } = parseMultiplesSheet(sheet("IIFL Finance Ltd.", header.map((h, i) => (i === 3 ? "Other" : h))));
+    expect(rows).toEqual([]);
+    expect(errors[0]).toBe("Missing column(s): cons ttm pe(x).");
+  });
+  it("still reads the Query Expression export and refuses anything else", () => {
+    const query = [["Accord Code", "NDP_Date", "NDP_Consolidated MCAP NS", "NDP_Consolidated Price BV", "NDP_Consolidated PE"], [221790, 46327, 4, 3, 15]];
+    expect(parseMultiplesSheet(query).rows).toEqual([{ company: "muthoot", date: "2026-11-01", pe: 15, pbv: 3, mcapSales: 4 }]);
+    expect(parseMultiplesSheet([["a", "b"]]).errors[0]).toMatch(/Header row not found/);
   });
 });
 

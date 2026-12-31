@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { dayLabel, inr } from "../dashboard/format";
 import { tokenClaims } from "@/lib/dhan/claims";
-import { parseAceRows } from "@/lib/multiples/parse-ace";
+import { parseMultiplesSheet } from "@/lib/multiples/parse-ace";
 import type { MultipleRow } from "@/lib/multiples/types";
 
 const SECRET_KEY = "gold-nbfc-admin-secret";
@@ -393,7 +393,7 @@ function AceUpload({ call, busy, run }: { call: Call; busy: string | null; run: 
     const XLSX = await import("xlsx");
     const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
     const sheet = wb.Sheets[wb.SheetNames[0]];
-    const { rows, errors } = parseAceRows(XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null }) as unknown[][]);
+    const { rows, errors } = parseMultiplesSheet(XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null }) as unknown[][]);
     const byCompany = [...new Set(rows.map((r) => r.company))].map((company) => {
       const mine = rows.filter((r) => r.company === company);
       return { company, n: mine.length, from: mine[0].date, to: mine[mine.length - 1].date };
@@ -405,7 +405,7 @@ function AceUpload({ call, busy, run }: { call: Call; busy: string | null; run: 
     <section className="pl-panel" aria-label="Upload Ace Equity multiples">
       <div className="pl-band">
         Upload Ace Equity multiples{" "}
-        <span className="pl-band-unit">Query Expression export · Consolidated MCAP NS, Price BV and PE · after each quarter&apos;s results</span>
+        <span className="pl-band-unit">one file per company · Date, Cons TTM PE(x), Cons P/BV(x), Cons MCAP/Sales(x) · Query Expression export also works</span>
       </div>
       <div className="aa-controls">
         <input type="file" accept=".xlsx,.xls" onChange={(e) => onFile(e.target.files?.[0])} />
