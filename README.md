@@ -43,11 +43,11 @@ The calculations reproduce the workbook to the decimal: `npm test` checks them a
 | Live share prices | DHAN quote API, cached 30 s | the page polls every minute in market hours |
 | History to 08-Nov-26 | `data/seed-history.json`, exported from the workbook by `scripts/export-excel-seed.py` | once |
 
-| PE, P/BV, Mcap/Sales | Ace Equity "Query Expression" export uploaded on `/admin` (stored in Neon, never committed — licensed data) | after each quarter's results |
+| PE, P/BV, Mcap/Sales | Ace Equity multiples file, one per company, uploaded on `/admin` (stored in Neon, never committed — licensed data) | after each quarter's results |
 | Multiples after the last Ace day | TTM EPS, BV/share and sales/share backed out of the last 5 Ace days (median, same quarter), held, and divided into each DHAN close; stored daily by the cron, replaced by the next Ace file | daily |
 
 A session needs both the Muthoot and Manappuram closes. IIFL was added later: a session without its close is left out
-of IIFL's figures only. Its multiples come from the same Ace file, matched on the company name "IIFL Finance".
+of IIFL's figures only. In a Query Expression export it is matched on the company name "IIFL Finance".
 
 A session with no gold of its own uses the latest earlier gold (as the workbook does for weekend sessions);
 the page flags it until that day's spot is uploaded.
@@ -58,8 +58,11 @@ the page flags it until that day's spot is uploaded.
    DHAN credentials → Test & save.
 2. **Gold and silver**: mcxindia.com → Market Data → Spot Market → GOLDM (then SILVERM) → download → `/admin` →
    Upload MCX Gold M / Silver M spot → check the preview → Save. A file can cover many days; only new or changed days are written.
-3. **Multiples** (after each company's quarterly results): export the Ace Equity Query Expression (Consolidated
-   MCAP NS, Price BV, PE) → `/admin` → Upload Ace Equity multiples → Save. Until then the dashboard shows an
+3. **Multiples** (after each company's quarterly results): `/admin` → Upload Ace Equity multiples → pick
+   the company's file → check the company and dates → Save; repeat for each company. The first sheet needs the company's
+   name above a header row with `Date`, `Cons TTM PE(x)`, `Cons P/BV(x)` and `Cons MCAP/Sales(x)`; other columns are ignored,
+   days before 1 Jan 2021 are left out, and 0 counts as blank. The older Query Expression export (Consolidated MCAP NS,
+   Price BV, PE) still works. Until then the dashboard shows an
    amber note once a quarter-end has passed since the last file.
 
 ## Adding IIFL Finance to an existing database

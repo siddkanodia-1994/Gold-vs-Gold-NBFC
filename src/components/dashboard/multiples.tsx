@@ -230,7 +230,7 @@ export function MultiplesSection({
   if (error) return <p className="aa-note">Could not load the multiples: {error}</p>;
   if (data === undefined) return <p className="aa-note">Loading multiples…</p>;
   if (data === null || data[company].points.length === 0) {
-    return <p className="aa-note">No PE / P/BV / Mcap-Sales data yet. Upload the Ace Equity Query Expression export on /admin.</p>;
+    return <p className="aa-note">No PE / P/BV / Mcap-Sales data yet. Upload the company&apos;s Ace Equity multiples file on /admin.</p>;
   }
   const c = data[company];
   const label = period.kind === "all" ? "all history" : period.kind === "custom" ? "custom range" : `last ${periodLabel}`;
