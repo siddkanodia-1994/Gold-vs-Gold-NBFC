@@ -13,7 +13,7 @@ const SECRET_KEY = "gold-nbfc-admin-secret";
 interface Status {
   database: boolean;
   source: "db" | "seed";
-  dhan: { configured: boolean; clientId: string | null; updatedAt: string | null; expiresAt: string | null };
+  dhan: { configured: boolean; clientId: string | null; updatedAt: string | null; expiresAt: string | null; renewError: string | null };
   rows: number;
   sessions: number;
   firstDate: string | null;
@@ -266,6 +266,9 @@ function StatusCard({ status, error, onRetry }: { status: Status | null; error: 
                 {status.dhan.configured ? (
                   <>
                     client {status.dhan.clientId} · token saved {stamp(status.dhan.updatedAt)} · <TokenExpiry iso={status.dhan.expiresAt} now={status.fetchedAt} />
+                    {status.dhan.renewError && (
+                      <strong style={{ color: "#b0101a" }}> · automatic renewal failed: {status.dhan.renewError}. Paste a new token below.</strong>
+                    )}
                   </>
                 ) : (
                   "not set"
@@ -509,7 +512,7 @@ function DhanCard({ status, call, busy, run }: { status: Status | null; call: Ca
       <div className="pl-band">
         DHAN credentials{" "}
         <span className="pl-band-unit">
-          tokens expire every ~24 h · Dhan Web → Profile → DhanHQ Trading APIs · last saved {stamp(status?.dhan.updatedAt ?? null)}
+          renews itself at about 6:00 AM and 6:30 PM IST; paste one only if that fails · Dhan Web → Profile → DhanHQ Trading APIs · last saved {stamp(status?.dhan.updatedAt ?? null)}
           {status?.dhan.configured && (
             <>
               {" · "}

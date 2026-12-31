@@ -54,8 +54,9 @@ the page flags it until that day's spot is uploaded.
 
 ## Daily routine
 
-1. **DHAN token** (expires every ~24 h): Dhan Web → Profile → DhanHQ Trading APIs → new token → `/admin` →
-   DHAN credentials → Test & save.
+1. **DHAN token**: renews itself at about 6:00 AM and 6:30 PM IST (`/api/cron/renew-token`). Only if the dashboard says the
+   renewal failed: Dhan Web → Profile → DhanHQ Trading APIs → new token → `/admin` → DHAN credentials → Test & save.
+   DHAN ends the old token at each renewal, so give every app its own token.
 2. **Gold and silver**: mcxindia.com → Market Data → Spot Market → GOLDM (then SILVERM) → download → `/admin` →
    Upload MCX Gold M / Silver M spot → check the preview → Save. A file can cover many days; only new or changed days are written.
 3. **Multiples** (after each company's quarterly results): `/admin` → Upload Ace Equity multiples → pick

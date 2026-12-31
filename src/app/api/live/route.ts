@@ -1,4 +1,5 @@
 import { fetchQuotes } from "@/lib/dhan/client";
+import { hasRenewError } from "@/lib/dhan/token";
 import { istDate, istMinutes, isWeekday } from "@/lib/dates";
 import { COMPANIES } from "@/lib/instruments";
 import type { LiveResponse } from "@/lib/live-types";
@@ -27,6 +28,7 @@ export async function GET() {
   } catch (err) {
     body.error = err instanceof Error ? err.message : "Live prices unavailable";
   }
+  if (await hasRenewError().catch(() => false)) body.renewalFailed = true;
   cache = { at: Date.now(), body };
   return Response.json(body, { headers: { "Cache-Control": "public, s-maxage=30" } });
 }
