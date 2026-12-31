@@ -330,6 +330,11 @@ export function Dashboard() {
             );
           })}
           {live.data?.error && <span className="aa-chip-note">Live prices unavailable — {live.data.error}</span>}
+          {live.data?.renewalFailed && (
+            <strong className="aa-chip-note" style={{ color: "#b0101a" }}>
+              Automatic DHAN renewal failed. Paste a new token on /admin.
+            </strong>
+          )}
         </div>
 
         <h2 className="aa-title">{active.label}</h2>

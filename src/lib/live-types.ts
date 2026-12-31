@@ -13,4 +13,6 @@ export interface LiveResponse {
   marketOpen: boolean;
   quotes: Partial<Record<CompanyKey, LiveQuote>>;
   error?: string;
+  /** The last automatic DHAN token renewal failed: live prices stop within hours unless a token is pasted. */
+  renewalFailed?: boolean;
 }
